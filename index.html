@@ -291,6 +291,12 @@ h2{margin:0 0 .7em;font:800 clamp(30px,4.4vw,46px)/1.05 var(--display);font-stre
       <p class="section-intro">One thing I figured out, written up like a newspaper feature: what broke, what I thought was going on, what was actually true, with diagrams and the dead ends left in.</p>
       <!-- blog:latest -->
       <ul class="posts">
+        <li><a class="post" href="blog/023-git-commit-signing-end-to-end/">
+          <span class="post-meta"><span class="post-no">No. 023</span><span>1 Dec 2026</span></span>
+          <h3>My Name Was on the Commit. That Proved Nothing.</h3>
+          <p>A fix was ready to merge when GitHub stopped it: commits must have verified signatures. Here&#x27;s what a commit signature is, whether you get one by default (you don&#x27;t), who needs one, and how to set it up with an SSH key, from the first command to the check that says it worked.</p>
+          <span class="post-tags">git · github · commit-signing</span>
+        </a></li>
         <li><a class="post" href="blog/022-bring-your-own-runner/">
           <span class="post-meta"><span class="post-no">No. 022</span><span>29 Nov 2026</span></span>
           <h3>The Runner Job</h3>
@@ -302,12 +308,6 @@ h2{margin:0 0 .7em;font:800 clamp(30px,4.4vw,46px)/1.05 var(--display);font-stre
           <h3>Cost One Workflow, Then Size the Cluster</h3>
           <p>My dashboards showed a workflow runner pinned at its CPU limit and runs getting slow, and I could not say which workflow caused it or whether I needed more pods or bigger ones. Here is the method I now use: measure one workflow alone, then set every limit and every autoscaling target by multiplication instead of by feel.</p>
           <span class="post-tags">kubernetes · autoscaling · keda</span>
-        </a></li>
-        <li><a class="post" href="blog/006-claude-code-in-plain-words/">
-          <span class="post-meta"><span class="post-no">No. 006</span><span>13 Nov 2026</span></span>
-          <h3>Claude Code, in Plain Words</h3>
-          <p>My posts about AI coding agents keep leaning on words like tool, context, permission mode and hook. This is the one page that explains them, in the order you meet them when you ask Claude Code to do something, so every other post can link here.</p>
-          <span class="post-tags">claude-code · glossary · ai-coding-agents</span>
         </a></li>
       </ul>
       <!-- /blog:latest -->

@@ -7,13 +7,16 @@
 <meta name="description" content="One thing I learned, written up like a newspaper feature: what broke, what I thought, what was true, with diagrams. By Maimul.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://maimul.github.io/blog/">
+<link rel="icon" type="image/png" sizes="32x32" href="icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
 <link rel="alternate" type="application/rss+xml" title="Today I Learned" href="feed.xml">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Today I Learned · Maimul">
 <meta property="og:title" content="Today I Learned">
 <meta property="og:description" content="One thing I learned, written up like a newspaper feature. By Maimul.">
 <meta property="og:url" content="https://maimul.github.io/blog/">
-<meta property="og:image" content="https://maimul.github.io/blog/022-bring-your-own-runner/cover.png">
+<meta property="og:image" content="https://maimul.github.io/blog/023-git-commit-signing-end-to-end/cover.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;0,6..72,700;1,6..72,400;1,6..72,600&family=Archivo+Narrow:wght@500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -354,13 +357,13 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
   <nav class="til-nav" aria-label="Site"><a href="../">← maimul.github.io</a><a href="feed.xml">RSS</a></nav>
   <header class="nameplate">
     <div class="earline">
-      <span class="label">Vol. 1 · 8 issues</span>
+      <span class="label">Vol. 1 · 9 issues</span>
       <span class="label">Maimul’s notebook</span>
     </div>
     <h1 class="title">Today <span class="title-i">I</span> Learned</h1>
     <p class="motto">All the bugs that are fit to print</p>
     <div class="dateline">
-      <span class="label">Latest: Sunday, 29 November 2026</span>
+      <span class="label">Latest: Tuesday, 1 December 2026</span>
       <span class="label">Home lab · cloud · infrastructure</span>
       <span class="label">Free to read</span>
     </div>
@@ -368,18 +371,19 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
 
   <main>
     <article class="lead-story" aria-labelledby="lead-h">
-      <a class="lead-cover" href="022-bring-your-own-runner/" tabindex="-1" aria-hidden="true"><img src="022-bring-your-own-runner/cover.png" width="1200" height="630" alt=""></a>
+      <a class="lead-cover" href="023-git-commit-signing-end-to-end/" tabindex="-1" aria-hidden="true"><img src="023-git-commit-signing-end-to-end/cover.png" width="1200" height="630" alt=""></a>
       <div class="lead-copy">
-        <span class="label kicker">No. 022 · github-actions · self-hosted-runners · ci · docker</span>
-        <h2 id="lead-h" class="lead-head"><a href="022-bring-your-own-runner/">The Runner Job</a></h2>
-        <p class="deck">When my GitHub Actions minutes ran out, every CI job ended in one second and nothing could merge. Here&#x27;s how I moved the whole CI onto a small ARM board and my Mac while GitHub still runs the show: the three-container crew, the caps that keep it off the app&#x27;s toes, a one-line switch, and every step that went wrong.</p>
-        <div class="lead-learn"><span class="label">What you’ll learn</span><ul><li>Why a GitHub Actions job can end in one second, and what that billing note really means.</li><li>How a self-hosted runner works: who connects to whom, and how a job&#x27;s Postgres service ends up on localhost.</li><li>A capped, three-container Docker Compose setup for a runner on a shared machine, and the one-line runs-on switch.</li><li>The traps after the switch: an arm64-only failure, old pull requests on a stale merge commit, and a flaky home line.</li></ul></div>
-        <span class="label">Sunday, 29 November 2026 · <a class="read" href="022-bring-your-own-runner/">Read the issue →</a></span>
+        <span class="label kicker">No. 023 · git · github · commit-signing · ssh-keys</span>
+        <h2 id="lead-h" class="lead-head"><a href="023-git-commit-signing-end-to-end/">My Name Was on the Commit. That Proved Nothing.</a></h2>
+        <p class="deck">A fix was ready to merge when GitHub stopped it: commits must have verified signatures. Here&#x27;s what a commit signature is, whether you get one by default (you don&#x27;t), who needs one, and how to set it up with an SSH key, from the first command to the check that says it worked.</p>
+        <div class="lead-learn"><span class="label">What you’ll learn</span><ul><li>What a signed commit is, what it proves and what it doesn&#x27;t.</li><li>What is on by default in git and on GitHub, and who turns signing on and why.</li><li>How to sign with an SSH key: the key, the upload, the config, and the checks on your machine and on GitHub.</li><li>How to sign commits that already exist, and how each of GitHub&#x27;s three merge buttons treats signatures.</li></ul></div>
+        <span class="label">Tuesday, 1 December 2026 · <a class="read" href="023-git-commit-signing-end-to-end/">Read the issue →</a></span>
       </div>
     </article>
     <section class="earlier" aria-labelledby="earlier-h">
       <h2 id="earlier-h" class="label">Earlier editions</h2>
       <ol class="issues">
+      <li><span class="label">No. 022 · 29 Nov 2026</span><h3 class="issue-head"><a href="022-bring-your-own-runner/">The Runner Job</a></h3><p>When my GitHub Actions minutes ran out, every CI job ended in one second and nothing could merge. Here&#x27;s how I moved the whole CI onto a small ARM board and my Mac while GitHub still runs the show: the three-container crew, the caps that keep it off the app&#x27;s toes, a one-line switch, and every step that went wrong.</p><span class="label">Related to: github-actions · self-hosted-runners · ci · docker</span></li>
       <li><span class="label">No. 021 · 13 Nov 2026</span><h3 class="issue-head"><a href="021-cost-one-workflow-then-size-the-cluster/">Cost One Workflow, Then Size the Cluster</a></h3><p>My dashboards showed a workflow runner pinned at its CPU limit and runs getting slow, and I could not say which workflow caused it or whether I needed more pods or bigger ones. Here is the method I now use: measure one workflow alone, then set every limit and every autoscaling target by multiplication instead of by feel.</p><span class="label">Related to: kubernetes · autoscaling · keda · capacity-planning</span></li>
       <li><span class="label">No. 006 · 13 Nov 2026</span><h3 class="issue-head"><a href="006-claude-code-in-plain-words/">Claude Code, in Plain Words</a></h3><p>My posts about AI coding agents keep leaning on words like tool, context, permission mode and hook. This is the one page that explains them, in the order you meet them when you ask Claude Code to do something, so every other post can link here.</p><span class="label">Related to: claude-code · glossary · ai-coding-agents · permissions</span></li>
       <li><span class="label">No. 005 · 26 Oct 2026</span><h3 class="issue-head"><a href="005-deploy-green-shipped-nothing/">The Deploy That Went Green and Shipped Nothing</a></h3><p>My home server&#x27;s deploy failed at step one, and every step after it reported success. Here&#x27;s how a failure goes missing in a deploy chain, and a copy-paste script that refuses to call nothing a success.</p><span class="label">Related to: deploys · git · bash · zsh</span></li>

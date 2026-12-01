@@ -6,7 +6,21 @@
   <atom:link href="https://maimul.github.io/blog/feed.xml" rel="self" type="application/rss+xml"/>
   <description>One thing I learned, written up like a newspaper feature.</description>
   <language>en</language>
-  <lastBuildDate>Sun, 29 Nov 2026 09:00:00 +0800</lastBuildDate>
+  <lastBuildDate>Tue, 01 Dec 2026 09:00:00 +0800</lastBuildDate>
+  <item>
+    <title>My Name Was on the Commit. That Proved Nothing.</title>
+    <link>https://maimul.github.io/blog/023-git-commit-signing-end-to-end/</link>
+    <guid isPermaLink="true">https://maimul.github.io/blog/023-git-commit-signing-end-to-end/</guid>
+    <pubDate>Tue, 01 Dec 2026 09:00:00 +0800</pubDate>
+    <description>A fix was ready to merge when GitHub stopped it: commits must have verified signatures. Here&#x27;s what a commit signature is, whether you get one by default (you don&#x27;t), who needs one, and how to set it up with an SSH key, from the first command to the check that says it worked.</description>
+    <category>git</category>
+    <category>github</category>
+    <category>commit-signing</category>
+    <category>ssh-keys</category>
+    <category>branch-protection</category>
+    <category>rulesets</category>
+    <category>supply-chain</category>
+  </item>
   <item>
     <title>The Runner Job</title>
     <link>https://maimul.github.io/blog/022-bring-your-own-runner/</link>
