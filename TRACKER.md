@@ -19,6 +19,7 @@ None. Personal repo with no team board, so `/track-sync` does not apply.
 - (none)
 
 ## Done
+- T-006 2026-12-26 Site and blog back up. Likely cause: the repo was briefly made private (settings changed 2026-12-25 17:22 UTC), which on a free plan unpublishes Pages; going public again does not republish. A rebuild via `POST pages/builds` republished `b8afab9`. All 29 files return 200 live. sync: —
 - T-001 2026-10-26 `blog/feed.xml` now also feeds the auto-updating post list on the GitHub profile README. sync: —
 - T-002 2026-10-25 No. 004 plain-language rewrite live at the same URL. sync: —
 - T-003 2026-10-24 No. 004 live. sync: —
