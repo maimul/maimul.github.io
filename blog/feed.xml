@@ -6,7 +6,22 @@
   <atom:link href="https://maimul.github.io/blog/feed.xml" rel="self" type="application/rss+xml"/>
   <description>One thing I learned, written up like a newspaper feature.</description>
   <language>en</language>
-  <lastBuildDate>Tue, 01 Dec 2026 09:00:00 +0800</lastBuildDate>
+  <lastBuildDate>Mon, 28 Dec 2026 09:00:00 +0800</lastBuildDate>
+  <item>
+    <title>Eleven Rules, None Receiving</title>
+    <link>https://maimul.github.io/blog/024-eleven-rules-none-receiving/</link>
+    <guid isPermaLink="true">https://maimul.github.io/blog/024-eleven-rules-none-receiving/</guid>
+    <pubDate>Mon, 28 Dec 2026 09:00:00 +0800</pubDate>
+    <description>I moved a domain&#x27;s email from Cloudflare to Google Workspace. Twelve days later, eleven forwarding rules were still switched on and not one of them was getting mail. Here&#x27;s how a domain&#x27;s email really works, and how to move it without losing addresses.</description>
+    <category>email</category>
+    <category>dns</category>
+    <category>mx-records</category>
+    <category>google-workspace</category>
+    <category>cloudflare-email-routing</category>
+    <category>spf</category>
+    <category>dkim</category>
+    <category>dmarc</category>
+  </item>
   <item>
     <title>My Name Was on the Commit. That Proved Nothing.</title>
     <link>https://maimul.github.io/blog/023-git-commit-signing-end-to-end/</link>
