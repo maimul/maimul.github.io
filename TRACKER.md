@@ -10,7 +10,7 @@ Upcoming posts are queued in the learnings journal, not here. This repo only rec
 None. Personal repo with no team board, so `/track-sync` does not apply.
 
 ## Now
-- T-008 Re-post corrected Nos. 001–006, 021, 023 and 024 after the proofread and fact-check sweep (learnings T-063): one commit per post, each with a fresh review stamp.
+- (nothing in progress)
 
 ## Next
 - (none)
@@ -19,6 +19,6 @@ None. Personal repo with no team board, so `/track-sync` does not apply.
 - (none)
 
 ## Done
+- T-008 2026-12-29 Nos. 001–006, 021, 023 and 024 corrected and re-posted after the proofread sweep (learnings T-063), one commit each (a00c44c … 2dcc3fc); Pages built, every post, cover, blog, feed and landing 200. sync: —
 - T-007 2026-12-29 No. 022 corrected and re-posted (~80% tile, Puppeteer cause, memory caps, review fixes); Pages built, post, blog, feed and landing 200. sync: —
 - T-006 2026-12-26 Site and blog back up. Likely cause: the repo was briefly made private (settings changed 2026-12-25 17:22 UTC), which on a free plan unpublishes Pages; going public again does not republish. A rebuild via `POST pages/builds` republished `b8afab9`. All 29 files return 200 live. sync: —
-- T-001 2026-10-26 `blog/feed.xml` now also feeds the auto-updating post list on the GitHub profile README. sync: —
