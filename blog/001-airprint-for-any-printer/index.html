@@ -8,6 +8,9 @@
 <meta name="author" content="Maimul">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://maimul.github.io/blog/001-airprint-for-any-printer/">
+<link rel="icon" type="image/png" sizes="32x32" href="../icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="../icon-192.png">
+<link rel="apple-touch-icon" href="../icon-180.png">
 <link rel="alternate" type="application/rss+xml" title="Today I Learned" href="../feed.xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Today I Learned · Maimul">
@@ -360,7 +363,7 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
     <span class="label kicker">How-to · Home network · AirPrint</span>
     <h2 id="hl" class="headline">AirPrint for a Printer That Never Had It</h2>
     <p class="deck">My Epson L3250 doesn’t support AirPrint, so my iPhone can’t see it. One small container on my Synology NAS fixes that. Here’s how it works, and how to set it up for your own printer.</p>
-    <div class="byline"><span class="label">By Maimul</span><span class="label">9 min read</span></div>
+    <div class="byline"><span class="label">By Maimul</span><span class="label">11 min read</span></div>
   </section>
 
   <!-- At a glance -->
@@ -393,8 +396,8 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
     <!-- The problem -->
     <div class="body prose">
       <p class="lead">My printer is an Epson L3250, an ink-tank printer on my Wi-Fi. It prints well and it’s cheap to run. What it doesn’t have is AirPrint, so when I tap Share → Print on my iPhone, it simply isn’t in the list.</p>
-      <p>I didn’t want a new printer. My Synology NAS is always on and sits on the same network, so it runs a small container that speaks AirPrint to my phone and the printer’s own language to the printer. This issue explains how that works, then walks through the setup so you can do the same with yours.</p>
-      <p>It’s also part one of a pair. When this setup broke months later, finding out why was a story of its own: that’s No. 002.</p>
+      <p>I didn’t want a new printer. My Synology NAS is always on and sits on the same network, so it runs a small container, which I’ll call the relay, that speaks AirPrint to my phone and ESC/P-R, the printer’s own language, to the printer. This issue explains how that works, then walks through the setup so you can do the same with yours.</p>
+      <p>It’s also part one of a pair. The setup below is what I ended up with after my first version broke, and finding out why was a story of its own: that’s No. 002.</p>
     </div>
 
     <!-- Right rail -->
@@ -430,11 +433,12 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
       <div class="section-head"><span class="label">Background</span><h2>What AirPrint actually checks</h2></div>
       <div class="body prose">
         <p>AirPrint isn’t a chip inside the printer. It’s a set of promises in the printer’s <b>Bonjour advert</b>, the small announcement every network printer makes so phones and laptops can find it (No. 002 explains how Bonjour works in detail). Before your iPhone lists a printer in its print menu, it checks four things in that advert.</p>
-        <p>The printer has to be listed as an IPP printer (<code>_ipp._tcp</code>), carry the <code>_universal</code> subtype, include a <code>URF</code> key saying it understands Apple’s raster format, and accept a document format iOS can send, which means PDF or <code>image/urf</code>. My Epson passes the first two and fails the last two.</p>
+        <p>The printer has to be listed as an IPP printer (<code>_ipp._tcp</code>, the service type IPP printers announce), carry the <code>_universal</code> subtype (an extra tag AirPrint printers carry), include a <code>URF</code> key in its TXT record (the advert’s list of key=value settings), and accept a document format iOS can send, PDF or <code>image/urf</code>. Those formats are listed in another key, <code>pdl</code>. This list is what AirPrint relays like mine put in their adverts: the relay’s script adds the subtype and the <code>URF</code> key to every advert, and warns when <code>image/urf</code> is missing.</p>
+        <p>My Epson passes the first two and fails the last two, and my iPhone leaves it out. The relay’s advert says <code>URF=none</code>, which reads like a fail, but the key is there, and my iPhone lists the printer and prints through it.</p>
       </div>
       <div class="tbl-wrap">
         <table>
-          <thead><tr><th>Check the iPhone makes</th><th>Epson’s own advert</th><th>NAS advert</th></tr></thead>
+          <thead><tr><th>Check the iPhone makes</th><th>Epson’s own advert</th><th>Relay’s advert</th></tr></thead>
           <tbody>
             <tr><td>Listed under <span class="mono">_ipp._tcp</span></td><td><span class="pill ok">yes</span></td><td><span class="pill ok">yes</span></td></tr>
             <tr><td><span class="mono">_universal</span> subtype</td><td><span class="pill ok">yes</span></td><td><span class="pill ok">yes</span></td></tr>
@@ -481,6 +485,7 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
     </div>
     <figcaption><b>Same printer, two adverts.</b> The iPhone doesn’t care what’s inside the box, only what the Bonjour advert promises. The relay’s advert makes the two promises the Epson can’t: a <span class="mono">URF</span> key and formats iOS can send.</figcaption>
   </figure>
+      <blockquote class="pull">“AirPrint isn’t a chip in the printer. It’s four promises in a Bonjour advert.”<cite>What I took away from No. 001</cite></blockquote>
       <p class="prose">So the fix isn’t to change the printer. It’s to put something in front of it that makes all four promises honestly, and then keeps them by converting each job into something the printer understands.</p>
     </div>
 
@@ -488,17 +493,17 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
     <div class="body span">
       <div class="section-head"><span class="label">How it works</span><h2>Inside the relay</h2></div>
       <div class="body prose">
-        <p>The relay is one Docker container running two programs you may already know from Linux: <b>CUPS</b>, the standard print server, and <b>Avahi</b>, the Linux version of Bonjour. A small script in the image watches CUPS, and whenever you add a shared printer, it writes an AirPrint advert for it, with the <code>URF</code> key and the formats iOS wants. Avahi announces that advert on the network.</p>
-        <p>When you print, your iPhone sends the page to CUPS on port 631 as PDF or URF. CUPS runs it through the printer’s driver, here Epson’s ESC/P-R driver, and sends the result to the printer’s raw port, 9100. The printer never sees anything but its own language.</p>
+        <p>The relay is one Docker container running two programs you may already know from Linux: <b>CUPS</b>, the standard print server, and <b>Avahi</b>, the Linux version of Bonjour. A small script in the image watches CUPS, and whenever you add or change a shared printer (CUPS calls each printer a queue), it writes an AirPrint advert for it, with the <code>URF</code> key and the formats iOS wants. Avahi announces that advert on the network.</p>
+        <p>When you print, your iPhone sends the page to CUPS on port 631 as PDF or URF. CUPS’s filters turn the page into a raster image, the printer’s driver (Epson’s ESC/P-R driver here, another filter in CUPS terms) turns that into ESC/P-R, and CUPS sends the result to the printer’s raw port, 9100. The printer never sees anything but its own language.</p>
       </div>
       <figure><span class="label graphic-label">Graphic · Inside the relay</span>
     <div class="scroll">
-      <svg viewBox="0 0 960 280" style="min-width:780px" role="img" aria-label="Two paths through the relay. Advertising, once: adding the CUPS queue triggers printer-update.sh, which writes an AirPrint service file that Avahi multicasts to the iPhone. Printing, every job: the iPhone sends PDF or URF over IPP to CUPS on port 631, the epson-escpr filter turns it into ESC/P-R, and CUPS sends that to the printer on TCP port 9100.">
+      <svg viewBox="0 0 960 280" style="min-width:780px" role="img" aria-label="Two paths through the relay. Advertising, whenever a queue is added or changed: printer-update.sh writes an AirPrint service file that Avahi multicasts to the iPhone. Printing, every job: the iPhone sends PDF or URF over IPP to CUPS on port 631, CUPS turns it into raster and the epson-escpr filter turns that into ESC/P-R, and CUPS sends that to the printer on TCP port 9100.">
         <defs>
           <marker id="g2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
           <marker id="g2c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="c-fill"/></marker>
         </defs>
-        <text x="30" y="26" class="t-b c-fill">① Advertising the printer (once, when the queue is added)</text>
+        <text x="30" y="26" class="t-b c-fill">① Advertising the printer (when a queue is added or changed)</text>
         <rect x="30" y="40" width="170" height="64" rx="8" class="s-box"/>
         <text x="115" y="66" text-anchor="middle" class="t-b">CUPS queue</text>
         <text x="115" y="86" text-anchor="middle" class="t-s">EPSON_L3250, shared</text>
@@ -528,10 +533,10 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
         <text x="355" y="234" text-anchor="middle" class="t-s">accepts PDF, URF</text>
         <rect x="510" y="188" width="190" height="64" rx="8" class="s-box m-stroke w2"/>
         <text x="605" y="214" text-anchor="middle" class="t-b">epson-escpr</text>
-        <text x="605" y="234" text-anchor="middle" class="t-s">PDF → ESC/P-R</text>
+        <text x="605" y="234" text-anchor="middle" class="t-s">raster → ESC/P-R</text>
         <rect x="760" y="188" width="170" height="64" rx="8" class="s-box k-stroke w2"/>
         <text x="845" y="214" text-anchor="middle" class="t-b">Epson L3250</text>
-        <text x="845" y="234" text-anchor="middle" class="t-s">.7 · port 9100</text>
+        <text x="845" y="234" text-anchor="middle" class="t-s">fixed IP · port 9100</text>
         <line x1="202" y1="220" x2="257" y2="220" class="s-line" marker-end="url(#g2)"/>
         <text x="230" y="212" text-anchor="middle" class="t-s">IPP</text>
         <line x1="452" y1="220" x2="507" y2="220" class="s-line" marker-end="url(#g2)"/>
@@ -541,7 +546,7 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
         <text x="480" y="272" text-anchor="middle" class="t-s">everything in the middle runs in one container, on the NAS’s own network (host networking)</text>
       </svg>
     </div>
-    <figcaption><b>Two jobs, one container.</b> The top path runs once: adding the queue makes the container write an AirPrint advert for it, and Avahi announces it. The bottom path runs for every page: CUPS takes what the iPhone sends and hands the printer only its own language.</figcaption>
+    <figcaption><b>Two paths, one container.</b> The top path runs when you add or change a queue: the container writes an AirPrint advert for it, and Avahi announces it. The bottom path runs for every page: CUPS takes what the iPhone sends and hands the printer only its own language.</figcaption>
   </figure>
     </div>
 
@@ -550,13 +555,15 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
       <div class="section-head"><span class="label">Method</span><h2>Set it up in five steps</h2></div>
       <ol class="checklist steps">
         <li><div><h3>Give the printer a fixed address</h3><p>In your router, add a DHCP reservation for the printer so its IP never changes. CUPS will send every job to that address, and if it moves, printing quietly stops. (That’s exactly how No. 002 begins.)</p></div></li>
-        <li><div><h3>Build an image with your printer’s driver</h3><p>Start from the AirPrint image, pinned to a version you’ve tested, and add the driver package. The last step stops the container’s Avahi announcing the host’s own name, which avoids a fight with the NAS’s Bonjour server. Save this as <code>Dockerfile</code> in a project folder:</p><pre>FROM chuckcharlie/cups-avahi-airprint:1.2.0
+        <li><div><h3>Build an image with your printer’s driver</h3><p>Start from the AirPrint image, pinned to a version you’ve tested, and add the driver package. The image is built on Alpine Linux, so drivers come from Alpine’s packages: search <a href="https://pkgs.alpinelinux.org/packages">pkgs.alpinelinux.org</a> for yours.</p><p>The <code>sed</code> command at the end is for a host that already runs its own Avahi, as a Synology NAS does. Its one working setting, <code>publish-addresses=no</code>, stops the container’s Avahi announcing the host’s name and addresses, so the NAS’s own Avahi stays their only owner; the other two are already Avahi’s defaults. On a host with no Avahi of its own, leave the <code>sed</code> command out: the advert names the host, and the container’s Avahi is then the only thing publishing its address. Save this as <code>Dockerfile</code> in a project folder:</p><pre>FROM chuckcharlie/cups-avahi-airprint:1.2.0
 
 # The printer's driver. Swap in the package for your printer.
 RUN apk add --no-cache epson-inkjet-printer-escpr
 
-# Let the NAS own its name: the container's Avahi announces
-# only the printer, never the host (the story is in No. 002).
+# Only on a host that runs its own Avahi (a Synology NAS
+# does): let it own its name, so the container's Avahi
+# announces only the printer (the story is in No. 002).
+# The last two settings are already Avahi's defaults.
 RUN sed -i -E \
       -e "s/^#?publish-addresses=.*/publish-addresses=no/" \
       -e "s/^#?publish-hinfo=.*/publish-hinfo=no/" \
@@ -572,15 +579,15 @@ RUN sed -i -E \
       - ./services:/services  # AirPrint adverts
       - ./config:/config      # CUPS settings
     environment:
-      - TZ=Etc/UTC            # your timezone
+      - TZ=Etc/UTC
       - CUPSADMIN=admin
       - CUPSPASSWORD=pick-a-real-password
     restart: unless-stopped</pre><p>On a Synology NAS, create a project in Container Manager pointing at that folder and choose <b>Build</b>. Anywhere else, run <code>docker compose up -d --build</code>. After you change the Dockerfile, build again: a plain restart keeps running the old image.</p></div></li>
         <li><div><h3>Add the printer to CUPS</h3><p>Open <code>http://&lt;nas-ip&gt;:631</code> and sign in with the admin account from the compose file. Under Administration → Add Printer, pick <b>AppSocket/HP JetDirect</b>, enter <code>socket://&lt;printer-ip&gt;:9100</code>, choose your printer’s driver, tick <b>Share this printer</b>, and set the default paper size. Or do it in one command:</p><div class="cmd"><div class="cmd-top"><span class="cmd-what">Add the printer, shared, retrying on errors, A4 by default</span><span class="label cmd-where">NAS over SSH</span></div><div class="cmd-row"><pre>sudo docker exec airprint lpadmin -p EPSON_L3250 -E \
   -v socket://&lt;printer-ip&gt;:9100 \
   -m lsb/usr/epson-inkjet-printer-escpr/Epson-L3250_Series-epson-escpr-en.ppd \
-  -o printer-is-shared=true -o printer-error-policy=retry-job -o PageSize=A4</pre><button class="copy" type="button">Copy</button></div></div><p>Your model name will differ; <code>lpinfo -m | grep -i l3250</code> inside the container lists the right one. Setting <code>retry-job</code> means one failed job doesn’t switch the printer off for good.</p></div></li>
-        <li><div><h3>Check it from a Mac, then print</h3><p>Before you reach for your phone, ask the network what it sees. The relay’s advert should show up with <code>URF=none</code> and <code>image/urf</code> in its formats, and the host it names should resolve to your NAS:</p><div class="cmds"><div class="cmd"><div class="cmd-top"><span class="cmd-what">List AirPrint-capable printers</span><span class="label cmd-where">Mac Terminal</span></div><div class="cmd-row"><pre>dns-sd -B _ipp._tcp</pre><button class="copy" type="button">Copy</button></div></div><div class="cmd"><div class="cmd-top"><span class="cmd-what">See the relay’s advert: look for URF and pdl</span><span class="label cmd-where">Mac Terminal</span></div><div class="cmd-row"><pre>dns-sd -L "AirPrint EPSON_L3250 @ nas" _ipp._tcp</pre><button class="copy" type="button">Copy</button></div></div><div class="cmd"><div class="cmd-top"><span class="cmd-what">Check the host in the advert resolves</span><span class="label cmd-where">Mac Terminal</span></div><div class="cmd-row"><pre>dns-sd -G v4 nas.local</pre><button class="copy" type="button">Copy</button></div></div></div><p>Then open a photo on your iPhone, tap Share → Print, and the printer should be there.</p></div></li>
+  -o printer-is-shared=true -o printer-error-policy=retry-job -o PageSize=A4</pre><button class="copy" type="button">Copy</button></div></div><p>Your driver will differ: the <code>-m</code> value names its driver file (a PPD), and <code>sudo docker exec airprint lpinfo -m | grep -i l3250</code> lists the right one. Setting <code>retry-job</code> means one failed job doesn’t pause the queue for good.</p></div></li>
+        <li><div><h3>Check it from a Mac, then print</h3><p>Before you reach for your phone, ask the network what it sees. <code>dns-sd</code> is the Bonjour tool built into macOS; each command runs until you press Ctrl-C. The relay’s advert should show up with <code>URF=none</code> and <code>image/urf</code> in its <code>pdl</code>, and the host it names should resolve to your NAS. Its name is <code>AirPrint &lt;queue&gt; @ &lt;host&gt;</code>: copy yours from the first command’s output. On Linux, <code>avahi-browse -rt _ipp._tcp</code> shows the same adverts.</p><div class="cmds"><div class="cmd"><div class="cmd-top"><span class="cmd-what">List IPP printers: the relay should be one</span><span class="label cmd-where">Mac Terminal</span></div><div class="cmd-row"><pre>dns-sd -B _ipp._tcp</pre><button class="copy" type="button">Copy</button></div></div><div class="cmd"><div class="cmd-top"><span class="cmd-what">See the relay’s advert: look for URF and pdl</span><span class="label cmd-where">Mac Terminal</span></div><div class="cmd-row"><pre>dns-sd -L "AirPrint EPSON_L3250 @ nas" _ipp._tcp</pre><button class="copy" type="button">Copy</button></div></div><div class="cmd"><div class="cmd-top"><span class="cmd-what">Check the host in the advert resolves</span><span class="label cmd-where">Mac Terminal</span></div><div class="cmd-row"><pre>dns-sd -G v4 nas.local</pre><button class="copy" type="button">Copy</button></div></div></div><p>Then open a photo on your iPhone, tap Share → Print, and the printer should be there.</p></div></li>
       </ol>
     </div>
 
@@ -588,23 +595,24 @@ RUN sed -i -E \
     <div class="body span">
       <div class="section-head"><span class="label">If your soufflé collapses</span><h2>When it doesn’t work</h2></div>
       <ol class="checklist">
-        <li><div><h3>The printer isn’t in the list</h3><p>Run <code>dns-sd -B _ipp._tcp</code> on a Mac. No advert means Avahi isn’t announcing it: check the printer is shared in CUPS and that the container uses host networking. Bonjour also doesn’t cross subnets or VLANs, so a phone on a guest network won’t see it.</p></div></li>
-        <li><div><h3>It’s listed but jobs never arrive</h3><p>The host named in the advert has to resolve. If <code>dns-sd -G v4</code> returns nothing, or your NAS’s name has grown a number like <code>-2</code>, two Bonjour servers are fighting over it. No. 002 is the full story, and the three Avahi lines in step 2 are the fix.</p></div></li>
-        <li><div><h3>Pages of gibberish</h3><p>The raw port prints exactly the bytes it’s given. Gibberish means the queue isn’t using your printer’s own driver.</p></div></li>
-        <li><div><h3>“Backend failed”</h3><p>One of CUPS’s helpers crashed. Its <code>error_log</code> says which one; read it before blaming the printer.</p></div></li>
-        <li><div><h3>You changed the Dockerfile and nothing changed</h3><p>You restarted instead of rebuilding. Build the image again, and give it a new tag if your tool keeps reusing the old one.</p></div></li>
+        <li><div><h3>The printer isn’t in the list</h3><p>Run <code>dns-sd -B _ipp._tcp</code> on a Mac. No advert means Avahi isn’t announcing it: check the printer is shared in CUPS and that the container uses host networking. After adding the queue, close the CUPS page and give it a minute: the image’s README says CUPS only writes its settings once the page has been closed that long. Bonjour also doesn’t cross subnets or VLANs, so a phone on a guest network won’t see it.</p></div></li>
+        <li><div><h3>It’s listed but jobs never arrive</h3><p>The host named in the advert has to resolve. If <code>dns-sd -G v4</code> returns nothing, or your NAS’s name has grown a number suffix such as <code>-2</code>, two Avahi servers are fighting over it, and <code>publish-addresses=no</code> from step 2 is the fix (No. 002 is the full story). If your host has no Avahi of its own and you kept the <code>sed</code> command, take it out and rebuild: nothing else publishes the host’s address.</p></div></li>
+        <li><div><h3>Pages of gibberish</h3><p>The raw port prints exactly the bytes it’s given. Gibberish means the queue isn’t using your printer’s own driver: run step 4’s <code>lpadmin</code> command again with the right <code>-m</code> value, or pick the driver under Modify Printer on the printer’s page at <code>http://&lt;nas-ip&gt;:631</code>.</p></div></li>
+        <li><div><h3>“Backend failed”</h3><p>The backend, the CUPS helper that talks to the printer, couldn’t deliver the job. CUPS’s <code>error_log</code> says whether it failed or crashed, and why; read it before blaming the printer: <code>sudo docker exec airprint grep "returned status" /var/log/cups/error_log</code>.</p></div></li>
+        <li><div><h3>You changed the Dockerfile and nothing changed</h3><p>You restarted instead of rebuilding. Build the image again (<code>docker compose up -d --build</code>, or <b>Build</b> in Container Manager), and give it a new tag if your tool keeps reusing the old one.</p></div></li>
       </ol>
       <div class="takeaways">
         <span class="label">Key takeaways</span>
         <ol>
-          <li><b>AirPrint is a promise, not a chip.</b> Four things in a Bonjour advert, plus formats iOS can send. Anything that keeps those promises is an AirPrint printer.</li>
+          <li><b>AirPrint is a promise, not a chip.</b> Four things in a Bonjour advert, the last one a format iOS can send. Anything that keeps all four promises is an AirPrint printer.</li>
           <li><b>Put the driver where CUPS runs.</b> The printer should only ever see its own language.</li>
           <li><b>The boring parts keep it working.</b> Pin the image, give the printer a fixed address, and set the queue to retry.</li>
         </ol>
       </div>
+      <p class="closing prose">Share → Print. The Epson is in the list now, and it still has no idea what AirPrint is.</p>
       <div class="next-issue">
         <span class="label">Next issue</span>
-        <p><b>No. 002: The Case of the Printer Nobody Could Reach.</b> What happened when this setup broke, and why my NAS ended up renaming itself 319 times.</p>
+        <p><b>No. 002: The Case of the Printer Nobody Could Reach.</b> What happened when my first version of this setup broke, and why my NAS ended up renaming itself 318 times.</p>
       </div>
     </div>
 
@@ -613,10 +621,18 @@ RUN sed -i -E \
       <div class="section-head"><span class="label">Glossary</span><h2>Words from this issue</h2></div>
       <dl class="gloss">
         <dt>AirPrint</dt><dd>Apple’s way of printing from iPhones, iPads and Macs without installing drivers.</dd>
+        <dt>Bonjour</dt><dd>Apple’s name for mDNS plus DNS-SD: how devices find each other on a home network.</dd>
+        <dt>mDNS</dt><dd>Multicast DNS. Name lookups answered by the devices themselves, sent to every device on the network at once (multicast).</dd>
+        <dt>DNS-SD</dt><dd>DNS service discovery. Uses PTR, SRV and TXT records to describe services like printers.</dd>
         <dt>Bonjour advert</dt><dd>The records a device announces on the local network so others can find it: what it is, where it is, and what it can do.</dd>
         <dt>CUPS</dt><dd>The standard print server on Linux and macOS. It queues jobs and runs them through drivers.</dd>
         <dt>Avahi</dt><dd>The Linux implementation of Bonjour (mDNS and DNS-SD).</dd>
-        <dt>URF</dt><dd>Apple’s raster format for AirPrint, and the advert key that says a printer accepts it.</dd>
+        <dt>TXT record</dt><dd>The part of an advert that lists a printer’s settings as key=value pairs, such as <code>URF</code> and <code>pdl</code>.</dd>
+        <dt>URF</dt><dd>Apple’s raster image format for AirPrint (<code>image/urf</code>), and also the name of the advert key that describes which kinds of URF a printer takes. AirPrint wants the key present; the relay’s says <code>none</code>.</dd>
+        <dt>pdl</dt><dd>The advert key that lists the document formats a printer accepts.</dd>
+        <dt>PWG raster</dt><dd>A standard page-image format for IPP printers. My Epson lists it, but iOS doesn’t send it.</dd>
+        <dt>Queue</dt><dd>CUPS’s name for a printer: the jobs wait there and CUPS sends them on.</dd>
+        <dt>Filter</dt><dd>CUPS’s name for a step that converts a job; the printer’s driver is one.</dd>
         <dt>IPP</dt><dd>Internet Printing Protocol. How the iPhone sends the job to CUPS, on port 631.</dd>
         <dt>Raw port 9100</dt><dd>Also called AppSocket or JetDirect. It prints exactly the bytes it receives.</dd>
         <dt>ESC/P-R</dt><dd>Epson’s native printer language for its inkjets.</dd>
@@ -629,11 +645,12 @@ RUN sed -i -E \
   <footer class="colophon">
     <span class="label">Sources and further reading</span>
     <div class="facts">
-      <div><span class="label">The relay image</span><a href="https://github.com/chuckcharlie/cups-avahi-airprint">chuckcharlie/cups-avahi-airprint</a>: CUPS, Avahi and the AirPrint advert script, with notes on Synology.</div>
+      <div><span class="label">Updated December 2026</span>An earlier version offered step 2’s Avahi lines for any host. Only <code>publish-addresses=no</code> does anything, and only on a host whose own Avahi already publishes its name. It also said “Backend failed” means a CUPS helper crashed (it means the job wasn’t delivered, and <code>error_log</code> says whether the backend failed or crashed) and that No. 002’s NAS renamed itself 319 times (it was 318).</div>
+      <div><span class="label">The relay image</span><a href="https://github.com/chuckcharlie/cups-avahi-airprint/tree/v1.2.0">chuckcharlie/cups-avahi-airprint, v1.2.0</a>: CUPS, Avahi and the AirPrint advert script. The main branch’s README describes 2.x, including its notes on running beside a NAS’s own Avahi.</div>
       <div><span class="label">The driver</span><a href="https://pkgs.alpinelinux.org/packages?name=epson-inkjet-printer-escpr">epson-inkjet-printer-escpr</a> on Alpine; the L3250 is supported from 1.7.15.</div>
       <div><span class="label">Service discovery</span><a href="https://www.rfc-editor.org/rfc/rfc6763">RFC 6763</a>: the PTR, SRV and TXT records behind every printer list.</div>
       <div><span class="label">Avahi</span><a href="https://manpages.debian.org/avahi-daemon.conf.5">avahi-daemon.conf(5)</a>: the <code>publish-*</code> settings in step 2.</div>
-      <div><span class="label">About this edition</span>Names and addresses are examples: the NAS is <code>nas.local</code> at 10.0.0.5 and 10.0.0.6, the printer is at 10.0.0.7.</div>
+      <div><span class="label">About this edition</span>Names are examples: the NAS is <code>nas.local</code> in the commands.</div>
     </div>
   </footer>
 </div>
