@@ -371,7 +371,7 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
     <span class="label kicker">Field guide · Claude Code · Reference</span>
     <h2 id="hl" class="headline">Claude Code, in Plain Words</h2>
     <p class="deck">My posts about AI coding agents keep leaning on words like tool, context, permission mode and hook. This is the one page that explains them, in the order you meet them when you ask Claude Code to do something, so every other post can link here.</p>
-    <div class="byline"><span class="label">By Maimul</span><span class="label">14 min read</span></div>
+    <div class="byline"><span class="label">By Maimul</span><span class="label">15 min read</span></div>
   </section>
 
   <!-- At a glance -->
@@ -403,8 +403,8 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
   <div class="article">
     <!-- Lead -->
     <div class="body prose">
-      <p class="lead">While reviewing my post on Claude Code hooks, I stopped at a line about the Edit tool and had to ask: is Edit a shell command, or something of Claude’s? I work with Claude Code all the time and still wasn’t sure. If I had to ask, you probably would too.</p>
-      <p>Every term below has a link of its own, and my other posts point here instead of explaining the same word again, slightly differently each time.</p>
+      <p class="lead">While reviewing a draft post about Claude Code hooks (scripts you set Claude Code to run at certain moments, such as just before a tool runs), I stopped at a line about the Edit tool and had to ask: is Edit a shell command, one you’d type in your terminal, or something of Claude’s? I work with Claude Code all the time and still wasn’t sure. If I had to ask, you probably would too.</p>
+      <p>Every term below has a link of its own, so my other posts can point here instead of explaining the same word again, slightly differently each time.</p>
       <p>It describes Claude Code 2.1.308, as of October 2026. Claude Code changes quickly; for anything newer, the official glossary is the place to check.</p>
       <p><b>So what actually happens between your prompt and Claude’s answer?</b></p>
     </div>
@@ -427,12 +427,13 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
         <div class="numbers">
           <div class="num"><b>3</b><span>steps Claude repeats on every task: gather context, act, check the result.</span></div>
           <div class="num"><b>6</b><span>permission modes, from asking before nearly every action to almost never asking.</span></div>
-          <div class="num"><b>4</b><span>layers of settings files, from your company’s down to your own.</span></div>
+          <div class="num"><b>4</b><span>layers of settings files, from your company’s down to your home folder’s.</span></div>
         </div>
       </div>
       <div class="box correction">
         <span class="label">Correction</span>
-        <p>While writing this, I thought <code>--dangerously-skip-permissions</code> switched off every check. It doesn’t: deny rules, ask rules, a hook that blocks and a few dangerous deletes still apply.</p>
+        <p>While writing this, I thought <code>--dangerously-skip-permissions</code> switched off every check. It doesn’t: <a href="#permission-rule">deny rules and ask rules</a> (lines in your settings that block a tool call or make it ask you first), a hook that blocks, and the guard on a few dangerous deletes still apply.</p>
+        <p><b>Updated December 2026:</b> an earlier version said ask rules and dangerous deletes stop a call in bypassPermissions mode (they ask you first), that read-only commands never ask (they usually don’t), that nothing in your files can override managed settings (you can still make a few security settings stricter), and that my other posts already link here (none did yet).</p>
       </div>
     </aside>
 
@@ -489,7 +490,7 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
             <text x="480" y="344" text-anchor="middle" class="t-s">final answer: the turn ends</text>
           </svg>
         </div>
-        <figcaption><b>Claude decides; Claude Code acts.</b> Every action is a tool call that Claude Code checks, runs and reports back, and the loop repeats until Claude answers you.</figcaption>
+        <figcaption><b>Every action Claude asks for goes through Claude Code.</b> Each one is a tool call that Claude Code checks, runs and reports back, and the loop repeats until Claude answers you.</figcaption>
       </figure>
       <blockquote class="pull">“Claude decides; Claude Code acts.”<cite>The one sentence to remember</cite></blockquote>
     </div>
@@ -511,9 +512,9 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
       <div class="guide">
         <div id="prompt"><h3>Prompt<span class="from">general</span></h3><p>What you type to Claude Code. Sending one starts a turn.</p></div>
         <div id="turn"><h3>Turn<span class="from">Claude Code</span></h3><p>One complete response. It starts when you send a prompt and ends when Claude finishes answering, with any number of tool calls in between.</p></div>
-        <div id="session"><h3>Session<span class="from">Claude Code</span></h3><p>One conversation, tied to the folder you started in, with its own context. In your shell, <code>claude -c</code> continues the last one. Inside Claude Code, the <a href="#slash-command">slash command</a> <code>/resume</code> picks an older one, and <code>/clear</code> starts a new one while keeping the old one for <code>/resume</code>.</p></div>
-        <div id="transcript"><h3>Transcript<span class="from">Claude Code</span></h3><p>A session saved as a file, by default under <code>~/.claude/projects/</code>. Claude Code reads it back when you resume.</p></div>
-        <div id="checkpoint"><h3>Checkpoint<span class="from">Claude Code</span></h3><p>A restore point made at each prompt. Claude Code saves files before every edit, so <code>/rewind</code>, or pressing Esc twice, can put the code, the conversation or both back. Changes made through a Bash command usually aren’t undone.</p></div>
+        <div id="session"><h3>Session<span class="from">Claude Code</span></h3><p>One conversation, tied to the folder you started in, with its own context. In your shell, <code>claude -c</code> continues the last one. Inside Claude Code, the <a href="#slash-command">slash command</a> <code>/resume</code> (a command you type at Claude Code’s own prompt) picks an older one, and <code>/clear</code> starts a new one while keeping the old one for <code>/resume</code>.</p></div>
+        <div id="transcript"><h3>Transcript<span class="from">Claude Code</span></h3><p>A session saved as a file, by default under <code>~/.claude/projects/</code> (<code>~</code> is short for your home folder). Claude Code reads it back when you resume.</p></div>
+        <div id="checkpoint"><h3>Checkpoint<span class="from">Claude Code</span></h3><p>A restore point made at each prompt. Claude Code keeps a copy of each file before Claude edits it, so <code>/rewind</code>, or pressing Esc twice, can put the code, the conversation or both back. Changes made through a Bash command usually aren’t undone.</p></div>
       </div>
     </div>
 
@@ -524,18 +525,18 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
         <div id="tool"><h3>Tool<span class="from">Claude Code</span></h3><p>An action Claude can take, under a name of Claude Code’s own: Bash, Read, Edit, Write and more. Tools are what let Claude act, not just answer.</p></div>
         <div id="tool-call"><h3>Tool call<span class="from">Claude Code</span></h3><p>One use of a tool: its name plus its input, such as Edit with a file path, the text to find and the text to put in its place. Claude asks for it; Claude Code checks permission and runs it.</p></div>
       </div>
-      <p class="prose">The tools you’ll meet most, and whether each one asks you first in <a href="#manual-mode">Manual mode</a> (asks before anything but reading), for files inside your project:</p>
+      <p class="prose">The tools you’ll meet most, and whether each one asks you first in <a href="#manual-mode">Manual mode</a>, for files inside your project. Manual mode asks before most actions other than reading; a new terminal session starts in <a href="#auto-mode">auto mode</a> instead, which asks less (see the permission modes below).</p>
       <div class="tbl-wrap">
         <table class="terms">
           <thead><tr><th>Tool</th><th>What it does</th><th>Asks you in Manual mode?</th></tr></thead>
           <tbody>
-            <tr id="bash"><td><span class="mono">Bash</span></td><td>Runs a shell command, such as <span class="mono">git commit</span> or <span class="mono">npm test</span>. A shell is the program behind your terminal that runs typed commands; bash and zsh are two common ones. The Bash tool is Claude Code’s, named after bash, and it loads your own shell’s settings.</td><td>yes, except read-only commands such as <span class="mono">ls</span>, <span class="mono">grep</span> or <span class="mono">git status</span>, which never ask</td></tr>
+            <tr id="bash"><td><span class="mono">Bash</span></td><td>Runs a shell command, such as <span class="mono">git commit</span> or <span class="mono">npm test</span>. A shell is the program behind your terminal that runs typed commands; bash and zsh are two common ones. The Bash tool is Claude Code’s, named after bash, and it loads your own shell’s settings.</td><td>yes, except read-only commands such as <span class="mono">ls</span>, <span class="mono">grep</span> or <span class="mono">git status</span>, which usually run without asking</td></tr>
             <tr id="read"><td><span class="mono">Read</span></td><td>Reads a file.</td><td>no, except for files outside your project</td></tr>
             <tr id="edit"><td><span class="mono">Edit</span></td><td>Changes part of an existing file: finds some text and replaces it.</td><td>yes</td></tr>
             <tr id="write"><td><span class="mono">Write</span></td><td>Creates a file, or replaces all of its contents.</td><td>yes</td></tr>
             <tr id="webfetch"><td><span class="mono">WebFetch</span>, <span class="mono">WebSearch</span></td><td>Fetches a web page; searches the web.</td><td>yes, except fetches from some documentation sites</td></tr>
             <tr id="agent-tool"><td><span class="mono">Agent</span></td><td>Starts a <a href="#subagent">subagent</a> for a side task.</td><td>no</td></tr>
-            <tr id="powershell"><td><span class="mono">PowerShell</span></td><td>Runs a command in PowerShell, Windows’ shell. On by default on Windows; you switch it on elsewhere.</td><td>yes</td></tr>
+            <tr id="powershell"><td><span class="mono">PowerShell</span></td><td>Runs a command in PowerShell, Windows’ shell. On by default on most Windows setups; you switch it on elsewhere.</td><td>yes</td></tr>
           </tbody>
         </table>
       </div>
@@ -546,22 +547,22 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
     <div class="body span">
       <div class="section-head"><span class="label">Field guide · permissions</span><h2>Who says yes before a tool runs</h2></div>
       <div class="guide">
-        <div id="permission-check"><h3>Permission check<span class="from">my name for Claude Code’s permission system</span></h3><p>Before a tool runs, Claude Code decides whether it may. A <a href="#hook">hook</a> can block the call first. Then come your permission rules: deny and ask rules count even if a hook allowed the call. If nothing has decided, the session’s permission mode does: in Manual mode Claude Code asks you; in auto mode a separate safety model (the docs call it the classifier) reviews the call instead.</p></div>
+        <div id="permission-check"><h3>Permission check<span class="from">my name for Claude Code’s permission system</span></h3><p>Before a tool runs, Claude Code decides whether it may. A <a href="#hook">hook</a> gets the first say: it can block the call, or allow it. Then come your permission rules: deny and ask rules still count even if a hook allowed the call. If nothing has decided, the session’s permission mode does: in Manual mode Claude Code asks you; in auto mode a separate safety model (the docs call it the classifier) reviews the call instead.</p></div>
         <div id="permission-rule"><h3>Permission rule<span class="from">Claude Code</span></h3><p>A line in a settings file that allows, asks about or denies a tool call by name and pattern, such as <code>Bash(npm run test *)</code>, where <code>*</code> matches anything after it. Deny rules are checked first, then ask, then allow, and the first match wins. <code>/permissions</code> lists and edits them.</p></div>
-        <div id="skip-permissions"><h3>--dangerously-skip-permissions<span class="from">a Claude Code start-up flag</span></h3><p>A flag is an option you type after <code>claude</code>, like <code>-p</code>. This one starts a session in <a href="#bypass-permissions">bypassPermissions</a> mode, which skips permission prompts. Deny rules, a hook that blocks and a few dangerous deletes, such as removing your home folder, still stop a call, and ask rules still ask you. The docs say to use it only inside a container or a virtual machine.</p></div>
-        <div id="project-trust"><h3>Project trust<span class="from">Claude Code</span></h3><p>The first time you open a folder, Claude Code asks whether you trust it, and holds back some of the folder’s own configuration, such as its hooks, allow rules and MCP servers, until you say yes. A <a href="#non-interactive"><code>claude -p</code></a> run (a one-shot run, explained below) doesn’t ask: it runs the repo’s hooks and MCP servers but still ignores its allow rules, so read a repo’s <code>.claude/</code> folder and its <code>.mcp.json</code> first.</p></div>
+        <div id="skip-permissions"><h3>--dangerously-skip-permissions<span class="from">a Claude Code start-up flag</span></h3><p>A flag is an option you type after <code>claude</code>, like <code>-p</code>. This one starts a session in <a href="#bypass-permissions">bypassPermissions</a>, one of the permission modes below, which skips permission prompts. Deny rules and a hook that blocks still stop a call. Ask rules, and a few dangerous deletes such as removing your home folder, still need your OK: you’re asked in the terminal, and with nobody to ask, the call is denied. The docs say to use it only inside a container or a virtual machine: a sealed-off system where a mistake can’t damage your own computer.</p></div>
+        <div id="project-trust"><h3>Project trust<span class="from">Claude Code (the docs now say “workspace trust”)</span></h3><p>The first time you open a folder, Claude Code asks whether you trust it, and holds back some of the folder’s own configuration, such as its hooks, allow rules and MCP servers, until you say yes. A <a href="#non-interactive"><code>claude -p</code></a> run (a one-shot run, explained below) doesn’t ask: it runs the folder’s hooks and MCP servers but still ignores its allow rules, so before you run it in a folder you didn’t write, read that folder’s <code>.claude/</code> and <code>.mcp.json</code>.</p></div>
       </div>
-      <p class="prose" id="permission-mode">A <b>permission mode</b> is the session’s baseline for what runs without asking. In the terminal, Shift+Tab switches between the common ones; dontAsk is set with <code>--permission-mode dontAsk</code> instead. Unless your settings choose another, a session you start in a terminal begins in auto mode if it’s available to you (an organization can turn it off), since Claude Code 2.1.283, and a <code>claude -p</code> run, a one-shot run with nobody at the keyboard, begins in Manual.</p>
+      <p class="prose" id="permission-mode">A <b>permission mode</b> is the session’s baseline for what runs without asking. In the terminal, Shift+Tab switches between the common ones; dontAsk is set with <code>--permission-mode dontAsk</code> instead. Since Claude Code 2.1.283, a session you start in a terminal begins in auto mode, unless your settings choose another mode. If auto mode isn’t available to you (an organization can turn it off), the session begins in Manual instead. A <a href="#non-interactive"><code>claude -p</code></a> run also begins in Manual.</p>
       <div class="tbl-wrap">
         <table class="terms">
           <thead><tr><th>Mode</th><th>What runs without asking you</th><th>Meant for</th></tr></thead>
           <tbody>
-            <tr id="manual-mode"><td>Manual (its settings value is <span class="mono">default</span>, though terminal sessions start in auto)</td><td>reads only</td><td>reviewing every action yourself</td></tr>
+            <tr id="manual-mode"><td>Manual (written <span class="mono">default</span> in settings files, though terminal sessions start in auto)</td><td>reads, most read-only commands and starting a subagent</td><td>reviewing every action yourself</td></tr>
             <tr id="accept-edits"><td><span class="mono">acceptEdits</span></td><td>reads, file edits and common file commands such as <span class="mono">mkdir</span> (make a folder) and <span class="mono">mv</span> (move a file)</td><td>code you’re reviewing as it changes</td></tr>
-            <tr id="plan-mode"><td><span class="mono">plan</span></td><td>reads, plus commands the safety model approves when auto mode is available (otherwise only read-only commands run without asking); Claude proposes a plan before editing anything</td><td>exploring before you change things</td></tr>
+            <tr id="plan-mode"><td><span class="mono">plan</span></td><td>Claude proposes a plan before editing anything. Meanwhile reads run, plus commands the safety model approves when auto mode is available (otherwise only read-only commands)</td><td>exploring before you change things</td></tr>
             <tr id="auto-mode"><td><span class="mono">auto</span></td><td>reads and edits in your project; everything else after the safety model reviews it, and ask rules still ask you</td><td>long tasks, fewer prompts</td></tr>
-            <tr id="dont-ask"><td><span class="mono">dontAsk</span></td><td>reads in your project folder and tools your rules pre-approve; anything that would ask is denied</td><td>locked-down runs</td></tr>
-            <tr id="bypass-permissions"><td><span class="mono">bypassPermissions</span></td><td>everything, except what deny rules, ask rules, a blocking hook or a dangerous delete stop</td><td>isolated containers and virtual machines only</td></tr>
+            <tr id="dont-ask"><td><span class="mono">dontAsk</span></td><td>reads in your project folder, read-only commands and tools your rules pre-approve; anything that would ask is denied</td><td>locked-down runs</td></tr>
+            <tr id="bypass-permissions"><td><span class="mono">bypassPermissions</span></td><td>everything, except what deny rules or a blocking hook stop; ask rules and dangerous deletes still need your OK</td><td>isolated containers and virtual machines only</td></tr>
           </tbody>
         </table>
       </div>
@@ -583,26 +584,26 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
     <div class="body span">
       <div class="section-head"><span class="label">Field guide · settings and files</span><h2>Where everything lives, and which file wins</h2></div>
       <div class="guide">
-        <div id="claude-directory"><h3>The .claude folder<span class="from">Claude Code</span></h3><p>Where Claude Code keeps configuration. Each project has its own <code>.claude/</code> for settings, skills, subagents and more; <code>~/.claude/</code> in your home folder (<code>~</code> means your home folder) holds your defaults for every project.</p></div>
+        <div id="claude-directory"><h3>The .claude folder<span class="from">Claude Code</span></h3><p>Where Claude Code keeps configuration. Each project has its own <code>.claude/</code> for settings, skills, subagents and more; <code>~/.claude/</code> in your home folder holds your defaults for every project.</p></div>
         <div id="settings"><h3>Settings files<span class="from">Claude Code</span></h3><p>JSON files (a plain-text format for settings) for permission rules, hooks, the model and more, in layers; a <code>--settings</code> start-up flag can add one more. When the same single value is set in two layers, the higher one (further left in the graphic below) wins. Lists, such as permission rules and hooks, add up across layers. <code>/config</code> opens a settings screen.</p></div>
-        <div id="managed-settings"><h3>Managed settings<span class="from">Claude Code</span></h3><p>Settings an organization’s IT team enforces for everyone. Nothing in your own files can override them.</p></div>
+        <div id="managed-settings"><h3>Managed settings<span class="from">Claude Code</span></h3><p>Settings an organization’s IT team enforces for everyone. Your own settings files can’t override them, except to make a few security settings stricter.</p></div>
       </div>
       <figure><span class="label graphic-label">Graphic · Where things live</span>
         <div class="scroll">
-          <svg viewBox="0 0 960 300" style="min-width:780px" role="img" aria-label="Four places Claude Code reads configuration from, from strongest to weakest: managed settings set by an organization; .claude/settings.local.json in the repo, just for you; the repo's committed files, CLAUDE.md, .claude/settings.json, .claude/skills, .claude/agents and .mcp.json; and your home folder's ~/.claude with settings.json, CLAUDE.md, skills, agents and session transcripts. For a single setting the higher layer, further left, wins; lists such as rules and hooks add up. CLAUDE.md files all load, and a skill in your home folder beats the repo's skill with the same name.">
+          <svg viewBox="0 0 960 300" style="min-width:780px" role="img" aria-label="Four places Claude Code reads configuration from, from strongest to weakest: managed settings set by an organization; .claude/settings.local.json in the repo, just for you; the repo's committed files, CLAUDE.md, .claude/settings.json, .claude/skills, .claude/agents and .mcp.json; and your home folder's ~/.claude with settings.json, CLAUDE.md, skills, agents and session transcripts. For a single setting, or two subagents with the same name, the higher layer, further left, wins; lists such as rules and hooks add up. CLAUDE.md files all load. Skills go the other way: a skill in your home folder beats the repo's skill with the same name.">
             <defs>
               <marker id="p2k" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
             </defs>
             <line x1="10" y1="22" x2="946" y2="22" class="s-line" marker-end="url(#p2k)"/>
             <text x="10" y="40" class="t-s">higher</text>
             <text x="950" y="40" text-anchor="end" class="t-s">lower</text>
-            <text x="480" y="14" text-anchor="middle" class="t-s">settings: one value in two layers, the higher wins. Lists of rules and hooks add up.</text>
+            <text x="480" y="14" text-anchor="middle" class="t-s">settings and subagents: the higher layer wins. Lists of rules and hooks add up.</text>
             <rect x="10" y="54" width="220" height="230" rx="8" class="bad-tint bad-stroke"/>
             <text x="22" y="78" class="t-b">Your company</text>
             <text x="22" y="96" class="t-s">managed settings</text>
             <text x="22" y="126" class="t-s">set by IT,</text>
             <text x="22" y="142" class="t-s">outside your folders;</text>
-            <text x="22" y="158" class="t-s">nothing overrides them</text>
+            <text x="22" y="158" class="t-s">they win over your files</text>
             <rect x="250" y="54" width="220" height="230" rx="8" class="y-tint y-stroke"/>
             <text x="262" y="78" class="t-b">This repo, just you</text>
             <text x="262" y="96" class="t-s">not committed</text>
@@ -621,12 +622,13 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
             <text x="742" y="126" class="t-s">~/.claude/settings.json</text>
             <text x="742" y="146" class="t-s">~/.claude/CLAUDE.md</text>
             <text x="742" y="166" class="t-s">~/.claude/skills/</text>
-            <text x="742" y="186" class="t-s">~/.claude/agents/</text>
-            <text x="742" y="206" class="t-s">~/.claude/projects/</text>
-            <text x="742" y="222" class="t-s">  (session transcripts)</text>
+            <text x="742" y="182" class="t-s">  (wins a name clash)</text>
+            <text x="742" y="202" class="t-s">~/.claude/agents/</text>
+            <text x="742" y="222" class="t-s">~/.claude/projects/</text>
+            <text x="742" y="238" class="t-s">  (session transcripts)</text>
           </svg>
         </div>
-        <figcaption><b>Four places, one order for settings.</b> A setting in a higher layer wins: your company’s, then your own in the repo, then the repo’s shared one, then your home folder’s. The order is for settings only. CLAUDE.md files don’t compete: every one that applies is loaded. And for a skill with the same name in both places, the one in your home folder beats the repo’s. “Committed” means saved into the repo with git, so everyone working on it gets the file.</figcaption>
+        <figcaption><b>Four places, one order for settings.</b> A setting in a higher layer wins: your company’s, then your personal one in the repo, then the repo’s shared one, then your home folder’s. Subagents with the same name follow the same order, so the repo’s beats your home folder’s. Skills go the other way: for a skill with the same name in both places, the one in your home folder beats the repo’s. CLAUDE.md files don’t compete: every one that applies is loaded. “Committed” means saved into the repo with git, so everyone working on it gets the file.</figcaption>
       </figure>
     </div>
 
@@ -637,7 +639,7 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
         <div id="slash-command"><h3>Slash command<span class="from">Claude Code (the docs now say just “command”)</span></h3><p>Something you type into Claude Code starting with <code>/</code>, such as <code>/clear</code>, <code>/compact</code> or <code>/hooks</code>. Some are built in; skills add more. Not the same as a shell command, which Claude runs through the Bash tool.</p></div>
         <div id="skill"><h3>Skill<span class="from">Claude Code, on the Agent Skills open standard</span></h3><p>A folder with a <code>SKILL.md</code> file of instructions, and sometimes scripts, for one kind of task. Claude loads it when a task needs it, or you run it with <code>/skill-name</code>. It lives in <code>.claude/skills/</code> or <code>~/.claude/skills/</code>.</p></div>
         <div id="subagent"><h3>Subagent<span class="from">Claude Code</span></h3><p>A helper Claude starts, through the Agent tool, for a side task. It has its own context, works on the task and hands back a summary, which keeps the main conversation small. Built-in ones include Explore and Plan (a subagent, not plan mode); your own live in <code>.claude/agents/</code>.</p></div>
-        <div id="hook"><h3>Hook<span class="from">Claude Code</span></h3><p>Something you register, usually in a settings file: when this event happens, run this, usually a script. Events include a session starting and a tool being about to run. Unlike CLAUDE.md, a hook runs every time. <a href="https://maimul.github.io/blog/004-green-gate-red-commit/">No. 004</a> shows one failing quietly.</p></div>
+        <div id="hook"><h3>Hook<span class="from">Claude Code</span></h3><p>Something you register, usually in a settings file: when this event happens, run this, usually a script. Events include a session starting and a tool being about to run. Unlike CLAUDE.md, a hook runs every time its event happens. <a href="https://maimul.github.io/blog/004-green-gate-red-commit/">No. 004</a> shows one failing quietly.</p></div>
         <div id="mcp"><h3>MCP and MCP servers<span class="from">Model Context Protocol, an open standard</span></h3><p>MCP is a standard way to plug tools into AI apps. An MCP server is a program that gives Claude extra tools, such as access to Slack, a database or a browser. Add one with <code>claude mcp add</code> or a <code>.mcp.json</code> file in the repo; <code>/mcp</code> shows what’s connected.</p></div>
         <div id="plugin"><h3>Plugin<span class="from">Claude Code</span></h3><p>A bundle of skills, hooks, subagents and MCP servers that you install as one package. A plugin’s skills are named <code>plugin-name:skill-name</code>.</p></div>
       </div>
@@ -647,14 +649,14 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
     <div class="body span">
       <div class="section-head"><span class="label">Field guide · running it</span><h2>Two ways to run it, and side-by-side copies</h2></div>
       <div class="guide">
-        <div id="non-interactive"><h3>claude -p<span class="from">Claude Code’s non-interactive mode</span></h3><p>Runs one prompt and exits, with nobody at the keyboard: for scripts and CI (checks a server runs on every change). It starts in Manual mode, so a tool call that would need your answer is denied unless a rule allows it.</p></div>
+        <div id="non-interactive"><h3>claude -p<span class="from">a way to run Claude Code, not a permission mode</span></h3><p>Runs one prompt and exits, with nobody at the keyboard: for scripts and CI (checks a server runs on every change). It starts in Manual mode, so a tool call that would need your answer is denied unless a rule or a hook allows it.</p></div>
         <div id="worktree"><h3>Worktree<span class="from">git, used by Claude Code</span></h3><p>A second working folder for the same git repo, on its own branch (git’s name for a separate line of work). <code>claude -w</code> runs a session in one under <code>.claude/worktrees/</code>, and a subagent can get its own, so parallel work doesn’t edit the same files.</p></div>
       </div>
     </div>
 
     <!-- See each part live -->
     <div class="body span">
-      <div class="section-head"><span class="label">See it for yourself</span><h2>Slash commands that show each part live</h2></div>
+      <div class="section-head"><span class="label">See it for yourself</span><h2>Check your version, then see each part live with slash commands</h2></div>
       <ol class="checklist">
         <li><div><h3><code>claude --version</code></h3><p>Typed in your shell: which Claude Code you have. This page describes 2.1.308. If yours is newer and something here doesn’t match, the docs win.</p></div></li>
         <li><div><h3><code>/context</code></h3><p>What’s in Claude’s context right now, and how full it is.</p></div></li>
@@ -670,17 +672,17 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
         <ol>
           <li><b>Claude decides; Claude Code acts.</b> Every action is a tool call that Claude Code checks and runs.</li>
           <li><b>Claude knows your project only through its context.</b> CLAUDE.md, the files it read and text from hooks are how it learns.</li>
-          <li><b>Hooks, rules, then the mode.</b> That’s the order Claude Code asks before a tool runs, and any of them can say no.</li>
+          <li><b>Hooks, rules, then the mode.</b> That’s the order Claude Code checks them in before a tool runs, and any of them can say no.</li>
         </ol>
       </div>
-      <p class="closing prose">So, the question that started this page: Edit isn’t a shell command, and it isn’t Claude’s. It’s a Claude Code tool, one Claude asks for and Claude Code runs. Next time a post of mine says “the Edit tool”, the link brings you here.</p>
+      <p class="closing prose">So, the question that started this page: Edit isn’t a shell command, and it isn’t Claude’s. It’s a Claude Code tool, one Claude asks for and Claude Code runs. That difference matters: <code>/rewind</code> can undo an Edit, but usually not a change made through a Bash command. Next time a post of mine says “the Edit tool”, the link brings you here.</p>
     </div>
 
     <!-- Index -->
     <div class="body span">
-      <div class="section-head"><span class="label">Index</span><h2>Every word on this page</h2></div>
+      <div class="section-head"><span class="label">Index</span><h2>Every word with its own link</h2></div>
       <ul class="az">
-        <li><a href="#agent">agent</a></li><li><a href="#agent-tool">Agent tool</a></li><li><a href="#agentic-loop">agentic loop</a></li><li><a href="#auto-memory">auto memory</a></li><li><a href="#auto-mode">auto mode</a></li><li><a href="#accept-edits">acceptEdits</a></li><li><a href="#bash">Bash</a></li><li><a href="#bypass-permissions">bypassPermissions</a></li><li><a href="#checkpoint">checkpoint</a></li><li><a href="#claude">Claude</a></li><li><a href="#claude-code">Claude Code</a></li><li><a href="#claude-md">CLAUDE.md</a></li><li><a href="#claude-directory">.claude folder</a></li><li><a href="#non-interactive">claude -p</a></li><li><a href="#compaction">compaction</a></li><li><a href="#context">context</a></li><li><a href="#skip-permissions">--dangerously-skip-permissions</a></li><li><a href="#dont-ask">dontAsk</a></li><li><a href="#edit">Edit</a></li><li><a href="#hook">hook</a></li><li><a href="#managed-settings">managed settings</a></li><li><a href="#manual-mode">Manual mode</a></li><li><a href="#mcp">MCP</a></li><li><a href="#permission-check">permission check</a></li><li><a href="#permission-mode">permission mode</a></li><li><a href="#permission-rule">permission rule</a></li><li><a href="#plan-mode">plan mode</a></li><li><a href="#plugin">plugin</a></li><li><a href="#powershell">PowerShell</a></li><li><a href="#project-trust">project trust</a></li><li><a href="#prompt">prompt</a></li><li><a href="#read">Read</a></li><li><a href="#session">session</a></li><li><a href="#settings">settings files</a></li><li><a href="#skill">skill</a></li><li><a href="#slash-command">slash command</a></li><li><a href="#subagent">subagent</a></li><li><a href="#system-reminder">system reminder</a></li><li><a href="#tool">tool</a></li><li><a href="#tool-call">tool call</a></li><li><a href="#transcript">transcript</a></li><li><a href="#turn">turn</a></li><li><a href="#webfetch">WebFetch</a></li><li><a href="#worktree">worktree</a></li><li><a href="#write">Write</a></li>
+        <li><a href="#accept-edits">acceptEdits</a></li><li><a href="#agent">agent</a></li><li><a href="#agent-tool">Agent tool</a></li><li><a href="#agentic-loop">agentic loop</a></li><li><a href="#auto-memory">auto memory</a></li><li><a href="#auto-mode">auto mode</a></li><li><a href="#bash">Bash</a></li><li><a href="#bypass-permissions">bypassPermissions</a></li><li><a href="#checkpoint">checkpoint</a></li><li><a href="#claude">Claude</a></li><li><a href="#claude-code">Claude Code</a></li><li><a href="#claude-md">CLAUDE.md</a></li><li><a href="#claude-directory">.claude folder</a></li><li><a href="#non-interactive">claude -p</a></li><li><a href="#compaction">compaction</a></li><li><a href="#context">context</a></li><li><a href="#skip-permissions">--dangerously-skip-permissions</a></li><li><a href="#dont-ask">dontAsk</a></li><li><a href="#edit">Edit</a></li><li><a href="#hook">hook</a></li><li><a href="#managed-settings">managed settings</a></li><li><a href="#manual-mode">Manual mode</a></li><li><a href="#mcp">MCP</a></li><li><a href="#permission-check">permission check</a></li><li><a href="#permission-mode">permission mode</a></li><li><a href="#permission-rule">permission rule</a></li><li><a href="#plan-mode">plan mode</a></li><li><a href="#plugin">plugin</a></li><li><a href="#powershell">PowerShell</a></li><li><a href="#project-trust">project trust</a></li><li><a href="#prompt">prompt</a></li><li><a href="#read">Read</a></li><li><a href="#session">session</a></li><li><a href="#settings">settings files</a></li><li><a href="#skill">skill</a></li><li><a href="#slash-command">slash command</a></li><li><a href="#subagent">subagent</a></li><li><a href="#system-reminder">system reminder</a></li><li><a href="#tool">tool</a></li><li><a href="#tool-call">tool call</a></li><li><a href="#transcript">transcript</a></li><li><a href="#turn">turn</a></li><li><a href="#webfetch">WebFetch</a></li><li><a href="#worktree">worktree</a></li><li><a href="#write">Write</a></li>
       </ul>
     </div>
   </div>
