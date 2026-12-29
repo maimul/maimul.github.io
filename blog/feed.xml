@@ -41,7 +41,7 @@
     <link>https://maimul.github.io/blog/022-bring-your-own-runner/</link>
     <guid isPermaLink="true">https://maimul.github.io/blog/022-bring-your-own-runner/</guid>
     <pubDate>Sun, 29 Nov 2026 09:00:00 +0800</pubDate>
-    <description>When my GitHub Actions minutes ran out, every CI job ended in one second and nothing could merge. Here&#x27;s how I moved the whole CI onto a small ARM board and my Mac while GitHub still runs the show: the three-container crew, the caps that keep it off the app&#x27;s toes, a one-line switch, and every step that went wrong.</description>
+    <description>When my GitHub Actions minutes ran out, every CI run ended in one second and nothing new could merge. Here&#x27;s how I moved the whole CI onto a small ARM board and my Mac while GitHub still runs the show: the three-container crew, the caps that keep it from crowding the app the board already runs, a one-line switch, and the steps that went wrong.</description>
     <category>github-actions</category>
     <category>self-hosted-runners</category>
     <category>ci</category>
