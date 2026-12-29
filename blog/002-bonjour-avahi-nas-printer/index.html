@@ -8,6 +8,9 @@
 <meta name="author" content="Maimul">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://maimul.github.io/blog/002-bonjour-avahi-nas-printer/">
+<link rel="icon" type="image/png" sizes="32x32" href="../icon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="../icon-192.png">
+<link rel="apple-touch-icon" href="../icon-180.png">
 <link rel="alternate" type="application/rss+xml" title="Today I Learned" href="../feed.xml">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="Today I Learned · Maimul">
@@ -354,14 +357,14 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
     <span class="label kicker">Case file No. 002 · Home network · AirPrint</span>
     <h2 id="hl" class="headline">The Case of the Printer Nobody Could Reach</h2>
     <p class="deck">My iPhone could see my home printer, but it hadn’t printed a page in 127 days. Here’s how I tracked down why, what finally fixed it, and how to check your own setup when AirPrint goes quiet.</p>
-    <div class="byline"><span class="label">By Maimul</span><span class="label">14 min read</span></div>
+    <div class="byline"><span class="label">By Maimul</span><span class="label">17 min read</span></div>
   </section>
 
   <!-- At a glance -->
   <section class="glance" aria-label="At a glance">
     <div class="tldr">
       <h3>TL;DR</h3>
-      <p>My iPhone could see my printer but couldn’t print to it. Five problems were stacked up: a changed printer address had paused the CUPS queue, the container’s print backend crashed, the printer’s raw port needed its own driver, and two Bonjour servers on my Synology NAS, one of them in a host-networked Docker container, kept renaming each other because they published different addresses for the same name. The fix that ended it: let the NAS own its name, and stop the container’s Avahi publishing one (<code>publish-addresses=no</code>).</p>
+      <p>My iPhone could see my printer but couldn’t print to it. My Synology NAS relays its jobs through a Docker container running CUPS and Avahi, and five problems were stacked up. A changed printer address had paused the CUPS queue. The container’s print backend crashed on every job. The printer’s raw port needed its own driver. An automatic update left the printer’s advert (its Bonjour announcement) pointing at a host name with no address. And two Avahi servers on the NAS, its own and the container’s, kept renaming each other because their records for the same name didn’t match. The fix that ended it: the NAS owns its name, and the container’s Avahi publishes no addresses (<code>publish-addresses=no</code>).</p>
     </div>
     <div>
       <h3>Related to</h3>
@@ -371,8 +374,8 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
       <h3>What you’ll learn</h3>
       <ol class="learn">
         <li>How your phone finds a printer by name when there’s no DNS server (mDNS and DNS-SD).</li>
-        <li>Why two Bonjour servers on one machine keep renaming each other, and the three lines that stop it.</li>
-        <li>What makes a printer “AirPrint”, and how a NAS can add it to a printer that doesn’t have it.</li>
+        <li>Why two Bonjour servers on one machine keep renaming each other, and the one setting that stops it.</li>
+        <li>What makes a printer an AirPrint printer, and how a NAS can add it to a printer that doesn’t have it.</li>
         <li>A step-by-step checklist for a printer that shows up but won’t print.</li>
       </ol>
     </div>
@@ -388,7 +391,7 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
     <div class="body prose">
       <p class="label" style="color:var(--muted)">The sequel · No. 001 shows how my NAS gives this printer AirPrint in the first place</p>
       <p class="lead">At 21:03 on a Monday night, my Epson L3250 printed a photo from my iPhone. An ordinary photo. It was the first page my phone had printed since the middle of June.</p>
-      <p>For 127 days, nothing had complained. The printer was on. My NAS, which relays my iPhone’s jobs to the printer because the Epson can’t do AirPrint by itself, was running. My phone could even see the printer in its print menu. Every job went in, and nothing came out.</p>
+      <p>For 127 days, nothing had complained. The printer was on. My NAS was running, and so was the AirPrint container on it: one Docker container with CUPS, the print server, and Avahi, the Linux version of Bonjour, that relays my iPhone’s jobs to the printer because the Epson can’t do AirPrint by itself (No. 001 shows how it’s built). My phone could even see the printer in its print menu. Every job went in, and nothing came out.</p>
       <p>I worked it out in one evening. It turned out to be five problems stacked on top of each other, and the one at the bottom wasn’t about printing at all. Here’s the trail, dead ends included, and what you can take from each step.</p>
       <p><b>So where were my jobs going?</b></p>
     </div>
@@ -403,25 +406,26 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
       <div class="box">
         <span class="label">My suspects</span>
         <ul class="suspects">
-          <li><b>The Epson L3250</b><span>My printer. Its alibi: it never received a single job.</span><span class="pill ok">cleared</span></li>
+          <li><b>The Epson L3250</b><span>My printer. Its alibi: it printed whatever reached it, gibberish included.</span><span class="pill ok">cleared</span></li>
           <li><b>CUPS</b><span>The print server on my NAS. When the printer’s address changed in June, it failed once and stopped for good, without telling me.</span><span class="pill bad">gave up</span></li>
-          <li><b>The ipp backend</b><span>CUPS’s courier to the printer. Crashed on every job, signal 11.</span><span class="pill bad">guilty</span></li>
-          <li><b>Container Manager</b><span>Auto-updated my AirPrint container at 18:16 that same evening, with a new hostname nothing could reach.</span><span class="pill warn">accessory</span></li>
+          <li><b>The ipp backend</b><span>CUPS’s courier to the printer. Crashed on every job with signal 11, a memory fault.</span><span class="pill bad">guilty</span></li>
+          <li><b>Container Manager</b><span>Synology’s Docker app. Auto-updated my AirPrint container at 18:16 that same evening, with a new hostname nothing could reach.</span><span class="pill warn">accessory</span></li>
           <li><b>Two Avahi servers</b><span>My NAS’s own, and the container’s. Both answered to my NAS’s name.</span><span class="pill warn">see Exhibit C</span></li>
         </ul>
       </div>
       <div class="box">
         <span class="label">Evidence by the numbers</span>
         <div class="numbers">
-          <div class="num"><b>319</b><span>times my NAS’s Bonjour server renamed itself in two weeks</span></div>
+          <div class="num"><b>318</b><span>times my NAS’s Avahi renamed itself in two weeks</span></div>
           <div class="num"><b>127</b><span>days the print queue sat paused, from 14 June to 19 October</span></div>
           <div class="num"><b>5</b><span>separate problems stacked on top of each other</span></div>
-          <div class="num"><b>3</b><span>lines of config that ended the name fight</span></div>
+          <div class="num"><b>1</b><span>setting that ended the name fight</span></div>
         </div>
       </div>
       <div class="box correction">
         <span class="label">Correction</span>
-        <p>One early theory that evening was that the Epson L3250 supports AirPrint by itself. It doesn’t, and that’s exactly why I run the NAS relay: its own Bonjour advert has no <code>URF</code> key, and it accepts no format an iPhone sends (Exhibit B). Before you build on a claim about what a device supports, read its own advert.</p>
+        <p>My first theory that evening was that the Epson L3250 could do AirPrint by itself, so the AirPrint container might be optional. It can’t, and that’s why the container exists: the Epson’s own Bonjour advert has no <code>URF</code> key, and it accepts no format an iPhone sends (Exhibit B). Before you build on a claim about what a device supports, read its own advert.</p>
+        <p><b>Updated December 2026:</b> an earlier version said the container’s extra Docker addresses set off the rename loop. Avahi doesn’t work that way, and which record clashed isn’t in my evidence (Exhibit C). It also said three config lines fixed it (one did, <code>publish-addresses=no</code>; the other two are Avahi’s defaults), that “Backend failed” always means a crash (it means the job wasn’t delivered), and that my NAS renamed itself 319 times (a <code>-319</code> name is 318 renames).</p>
       </div>
     </aside>
 
@@ -429,15 +433,15 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
     <div class="body">
       <div class="section-head"><span class="label">How I worked through it</span><h2>Cold for 127 days, cracked in one evening</h2></div>
       <ol class="timeline">
-        <li><time>14 Jun</time><p><span class="tag bug">incident</span>My printer’s address changed from <code>.2</code> to <code>.7</code> when the router handed out a new one. CUPS kept sending to <code>.2</code>, failed once, and paused the queue for good, because it was set to <i>stop the printer</i> on any error. Nothing told me.<span class="lesson"><b>Lesson</b>Give printers a fixed address with a DHCP reservation, and set CUPS to retry instead of stopping.</span></p></li>
+        <li><time>14 Jun</time><p><span class="tag bug">incident</span>My printer’s address changed from <code>10.0.0.2</code> to <code>10.0.0.7</code> when the router handed out a new one. CUPS kept sending to the old address, failed once, and paused the queue for good, because it was set to <i>stop the printer</i> on any error. Nothing told me.<span class="lesson"><b>Lesson</b>Give printers a fixed address with a DHCP reservation, and set CUPS to retry instead of stopping.</span></p></li>
         <li><time>19 Oct 18:16</time><p><span class="tag dead">twist</span>Container Manager quietly auto-updated my AirPrint container to version 2.x.<span class="lesson"><b>Lesson</b>Pin the image version of anything you depend on at home.</span></p></li>
-        <li><time>18:27</time><p><span class="tag fix">progress</span>I pointed the queue at the new address and told it to retry instead of giving up.</p></li>
-        <li><time>18:33</time><p><span class="tag bug">incident</span>Now every job failed with “Backend failed”. A saved log named the culprit: CUPS’s ipp backend crashed with status <code>-139</code>, signal 11, inside the Alpine container.<span class="lesson"><b>Lesson</b>“Backend failed” means one of CUPS’s own helpers died. Read <code>error_log</code> before you blame the printer.</span></p></li>
+        <li><time>18:27</time><p><span class="tag fix">progress</span>I repointed the queue at the printer, first by its Bonjour name and then, when the container couldn’t look that name up, by its new address, and told it to retry instead of giving up.</p></li>
+        <li><time>18:33</time><p><span class="tag bug">incident</span>Now every job failed with “Backend failed”. A saved log named the culprit: <code>Backend ipp returned status -139 (crashed)</code>. CUPS’s ipp backend was dying of signal 11 inside the container, which is built on Alpine Linux.<span class="lesson"><b>Lesson</b>“Backend failed” means the backend, the CUPS helper that talks to the printer, couldn’t deliver the job. <code>error_log</code> says whether it failed or crashed, so read it before you blame the printer.</span></p></li>
         <li><time>19:22</time><p><span class="tag dead">dead end</span>I tried going around the crashing backend by sending raw data straight to port 9100. The printer printed pages of gibberish, and kept going.<span class="lesson"><b>Lesson</b>Port 9100 passes bytes straight through, so the data has to be in the printer’s own language already.</span></p></li>
         <li><time>20:03</time><p><span class="tag fix">progress</span>I added Epson’s own ESC/P-R driver to the container. Now the NAS spoke the printer’s native language.</p></li>
-        <li><time>20:13</time><p><span class="tag bug">incident</span>My phone could see the printer but not connect. The advert pointed at <code>cups-airprint-3.local</code>, a name with no address: the 2.x image runs its own Bonjour server under its own name.<span class="lesson"><b>Lesson</b>If a printer shows up but won’t connect, check that the host in its advert actually resolves.</span></p></li>
-        <li><time>20:47</time><p><span class="tag dead">dead end</span>I pinned the image back to 1.2.0, the March version. The container’s Bonjour server started renaming itself anyway: <code>nas-16</code>, <code>-50</code>, <code>-58</code>.</p></li>
-        <li><time>20:59</time><p><span class="tag clue">the clue</span>I found my NAS’s own Bonjour server running as <code>nas-319.local</code>. Something had made it rename itself 319 times.<span class="lesson"><b>Lesson</b>A name ending in a number like <code>-2</code> or <code>-319</code> means two devices are fighting over it.</span></p></li>
+        <li><time>20:13</time><p><span class="tag bug">incident</span>My phone could see the printer but not connect. The advert pointed at <code>cups-airprint-3.local</code>, a name with no address: the 2.x image runs its own Avahi under its own name (the <code>-3</code> is a rename; more on those at 20:59).<span class="lesson"><b>Lesson</b>If a printer shows up but won’t connect, check that the host in its advert actually resolves.</span></p></li>
+        <li><time>20:47</time><p><span class="tag dead">dead end</span>I pinned the image back to the older 1.2.0. The container’s Avahi started renaming itself anyway: <code>nas-16</code>, <code>-50</code>, <code>-58</code>.</p></li>
+        <li><time>20:59</time><p><span class="tag clue">the clue</span>I found my NAS’s own Avahi running as <code>nas-319.local</code>. Something had made it rename itself 318 times.<span class="lesson"><b>Lesson</b>A name ending in a number like <code>-2</code> or <code>-319</code> means two servers are fighting over it, on two devices or, as here, on one.</span></p></li>
         <li><time>21:03</time><p><span class="tag fix">progress</span>I restarted the NAS’s Avahi. My iPhone printed a photo.</p></li>
         <li><time>21:18</time><p><span class="tag fix">closed</span>I stopped the container publishing a name or addresses. Both servers settled on <code>nas.local</code>, with no number.</p></li>
       </ol>
@@ -447,8 +451,8 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
     <div class="body span">
       <div class="section-head"><span class="label">The break</span><h2>A name doesn’t reach -319 by accident</h2></div>
       <div class="body prose">
-        <p>At 20:59 I stopped looking at the printer. My NAS’s process list showed its own Bonjour server, Avahi, running under the name <code>nas-319.local</code>. Its real name is <code>nas.local</code>, and <code>nas.local</code> no longer answered at all.</p>
-        <p>Bonjour adds <code>-2</code>, <code>-3</code>, <code>-4</code> to a name when it finds someone else already using it. To reach <code>-319</code>, my NAS had lost an argument about its own name 319 times in the two weeks since its last reboot.</p>
+        <p>At 20:59 I stopped looking at the printer. My NAS’s process list showed its own Avahi: <code>avahi-daemon: running [nas-319.local]</code>. Its real name is <code>nas.local</code>, and <code>nas.local</code> no longer answered at all.</p>
+        <p>Bonjour adds <code>-2</code> to a name the first time it finds someone else already using it, then <code>-3</code>, <code>-4</code> and so on. To reach <code>-319</code>, my NAS had lost an argument about its own name 318 times in the two weeks since its last reboot.</p>
         <p>So I had a new question: who else on my network was calling themselves nas?</p>
       </div>
       <div class="wanted" role="note" aria-label="Wanted poster">
@@ -469,7 +473,7 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
     <div class="body span">
       <div class="section-head"><span class="label">Exhibit A · what you need to know first</span><h2>Looking up a name with no DNS server</h2></div>
       <div class="body prose">
-        <p>To see what went wrong, you need one idea about home networks. Bonjour is Apple’s name for two open standards working together: <b>mDNS</b> for looking up names and <b>DNS-SD</b> for finding services. <b>Avahi</b> is the Linux implementation of the same two standards. My NAS runs Avahi, my AirPrint container ran a second copy, and your iPhone runs Bonjour. They all speak the same packets.</p>
+        <p>To see what went wrong, you need one idea about home networks. Bonjour is Apple’s name for two open standards working together: <b>mDNS</b> for looking up names and <b>DNS-SD</b> for finding services. <b>Avahi</b> is the Linux implementation of the same two standards. My NAS runs Avahi as part of DSM, Synology’s operating system. My AirPrint container ran a second copy, and my iPhone runs Bonjour. They all speak the same packets.</p>
         <p>On the internet, your phone asks a DNS server for an address. At home there is no server that knows your devices, so mDNS asks everyone at once. The question goes to <code>224.0.0.251</code> on UDP port <code>5353</code>, which every device on the network listens to. Whoever owns the name answers. Names ending in <code>.local</code> are the signal to do it this way.</p>
         <div class="recordkey" aria-label="Colour key for DNS record types used in the graphics">
         <span><i style="background:var(--cyan)"></i>PTR · what exists</span>
@@ -508,7 +512,7 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
           <line x1="395" y1="160" x2="395" y2="206" class="s-dash c-stroke" marker-end="url(#a1c)"/>
           <rect x="330" y="208" width="130" height="58" rx="8" class="s-box"/>
           <text x="395" y="232" text-anchor="middle" class="t-b">Router</text>
-          <text x="395" y="251" text-anchor="middle" class="t-s">.2 · stays quiet</text>
+          <text x="395" y="251" text-anchor="middle" class="t-s">stays quiet</text>
         </g>
         <g>
           <line x1="545" y1="160" x2="545" y2="206" class="s-dash c-stroke" marker-end="url(#a1c)"/>
@@ -527,14 +531,14 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
         <text x="460" y="56" text-anchor="middle" class="t-b">② “That’s me: 10.0.0.5 and 10.0.0.6”</text>
       </svg>
     </div>
-    <figcaption><b>One question, one answer.</b> The question reaches every device on the segment; only the device that owns <span class="mono">nas.local</span> replies. Your NAS answers with two addresses because it has two network ports.</figcaption>
+    <figcaption><b>One question, one answer.</b> The question reaches every device on the segment; only the device that owns <span class="mono">nas.local</span> replies. My NAS answers with two addresses because it has two network connections, eth0 and eth1.</figcaption>
   </figure>
     </div>
 
     <!-- Exhibit B -->
     <div class="body span">
       <div class="section-head"><span class="label">Exhibit B · how a phone picks a printer</span><h2>Finding a printer, not just a name</h2></div>
-      <p class="prose">DNS-SD reuses ordinary DNS record types to describe services. Your iPhone follows a chain of four lookups, each answering the next question. These are the real records on my network.</p>
+      <p class="prose">DNS-SD reuses ordinary DNS record types to describe services, and a printer’s advert is the set of these records it announces. Your iPhone follows a chain of four lookups, each answering the next question. These are the records for my printer.</p>
       <figure><span class="label graphic-label">Exhibit B · The record chain</span>
     <div class="scroll">
       <svg viewBox="0 0 960 250" style="min-width:780px" role="img" aria-label="The iPhone follows four records: PTR lists the printer, SRV gives host nas.local port 631, TXT lists capabilities, and A gives the IP addresses.">
@@ -591,10 +595,10 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
     <figcaption><b>Each record answers one question.</b> The SRV record names a host instead of an IP, which is why the A record matters so much: if nobody publishes an address for <span class="mono">nas.local</span>, the chain breaks at step 4 even though the printer still shows up in the list from step 1.</figcaption>
   </figure>
       <h3 style="padding-top:8px">Why my Epson needed an accomplice</h3>
-      <p class="prose">Showing up in the list isn’t enough. iOS also checks for the <code>_universal</code> subtype, a <code>URF</code> key in the TXT record, and a document format it can send. On its own, my Epson fails two of the four checks, so the iPhone leaves it out of the print menu. The NAS relay passes all four. If your printer isn’t AirPrint, this is how you give it AirPrint.</p>
+      <p class="prose">Being listed under <code>_ipp._tcp</code> doesn’t put a printer in the print menu. iOS also checks for the <code>_universal</code> subtype (an extra tag AirPrint printers carry), a <code>URF</code> key in the TXT record, and a document format it can send. On its own, my Epson fails two of the four checks, so the iPhone leaves it out of the print menu. The AirPrint container’s advert passes all four (its <code>URF=none</code> reads like a fail, but my iPhone accepts it). If your printer isn’t AirPrint, this is how you give it AirPrint: <a href="https://maimul.github.io/blog/001-airprint-for-any-printer/">No. 001</a> has the full setup.</p>
       <div class="tbl-wrap">
         <table>
-          <thead><tr><th>Check the iPhone makes</th><th>Epson’s own advert</th><th>NAS advert</th></tr></thead>
+          <thead><tr><th>Check the iPhone makes</th><th>Epson’s own advert</th><th>Container’s advert</th></tr></thead>
           <tbody>
             <tr><td>Listed under <span class="mono">_ipp._tcp</span></td><td><span class="pill ok">yes</span></td><td><span class="pill ok">yes</span></td></tr>
             <tr><td><span class="mono">_universal</span> subtype</td><td><span class="pill ok">yes</span></td><td><span class="pill ok">yes</span></td></tr>
@@ -611,12 +615,13 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
       <div class="section-head"><span class="label">Exhibit C · the reveal</span><h2>There was no thief</h2></div>
       <div class="body prose">
         <p>With no server in charge, devices claim names themselves. Before using a name, a device <b>probes</b>: “does anyone own this already?” If someone answers with exactly the same records, that’s fine. If the answer is <i>different</i>, the device assumes a clash, adds <code>-2</code> to its name, and tries again.</p>
-        <p>My AirPrint container shared the NAS’s own network (Docker’s “host networking”), so two Avahi servers ran on one machine and both claimed <code>nas.local</code>. The container could also see the NAS’s internal Docker networks, so its answer listed two extra addresses. Different answers for the same name meant each server treated the other as an impostor, around the clock. My NAS’s server got as far as <code>-319</code>. The container’s got to <code>-67</code>.</p>
+        <p>My AirPrint container shared the NAS’s own network (Docker’s host networking), so two Avahi servers ran on one machine and both claimed <code>nas.local</code>. Their records for that name didn’t match, so each treated the other as an impostor and renamed itself, around the clock. My NAS’s server got as far as <code>-319</code>. The container’s got to <code>-67</code>.</p>
+        <p>Which record disagreed, and what set off the first rename, isn’t in my evidence: I never captured the packets. A likely suspect is the reverse lookup records, the ones that map each address back to a host name. Both servers would publish one for the same addresses, and once either had renamed, the two named different hosts. Turning off the container’s address records removes its reverse lookup records too, which fits the fix.</p>
       </div>
       <blockquote class="pull">“Neither server was broken. Each one followed the rules exactly, and that is what kept the fight going.”<cite>What I took away from case No. 002</cite></blockquote>
       <figure><span class="label graphic-label">Exhibit C · The rename loop</span>
     <div class="scroll">
-      <svg viewBox="0 0 780 390" style="min-width:680px" role="img" aria-label="Sequence: the container probes nas.local, DSM answers with two addresses, the container holds four addresses, sees a conflict and renames; DSM then sees a rival claim and renames too; the loop repeated until DSM reached nas-319.">
+      <svg viewBox="0 0 780 390" style="min-width:680px" role="img" aria-label="Sequence: the container probes nas.local, DSM answers with its records for that name, they don't match the container's, so it sees a conflict and renames; DSM then sees clashing records and renames too; the loop repeated until DSM reached nas-319.">
         <defs>
           <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker>
           <marker id="a3b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="bad-fill"/></marker>
@@ -624,10 +629,10 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
         <!-- lifeline heads -->
         <rect x="40" y="16" width="260" height="64" rx="8" class="s-box"/>
         <text x="170" y="42" text-anchor="middle" class="t-head">DSM’s Avahi</text>
-        <text x="170" y="64" text-anchor="middle" class="t-s">sees eth0 .5, eth1 .6</text>
+        <text x="170" y="64" text-anchor="middle" class="t-s">the NAS’s own</text>
         <rect x="480" y="16" width="260" height="64" rx="8" class="s-box"/>
         <text x="610" y="42" text-anchor="middle" class="t-head">Container’s Avahi</text>
-        <text x="610" y="64" text-anchor="middle" class="t-s">sees eth0, eth1 + Docker bridges</text>
+        <text x="610" y="64" text-anchor="middle" class="t-s">same machine, host networking</text>
         <line x1="170" y1="80" x2="170" y2="350" class="s-dash"/>
         <line x1="610" y1="80" x2="610" y2="350" class="s-dash"/>
         <!-- loop frame -->
@@ -638,34 +643,35 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
         <line x1="606" y1="146" x2="174" y2="146" class="s-line" marker-end="url(#a3)"/>
         <text x="390" y="138" text-anchor="middle" class="t">① probe: anyone own nas.local?</text>
         <line x1="174" y1="190" x2="606" y2="190" class="s-line" marker-end="url(#a3)"/>
-        <text x="390" y="182" text-anchor="middle" class="t">② yes: A 10.0.0.5, 10.0.0.6</text>
+        <text x="390" y="182" text-anchor="middle" class="t">② yes: here are my records for it</text>
         <rect x="428" y="204" width="312" height="44" rx="6" class="bad-tint"/>
-        <text x="440" y="222" class="t-s">③ my set: .5 .6 172.17.0.1 172.26.0.1</text>
+        <text x="440" y="222" class="t-s">③ those don’t match my records</text>
         <text x="440" y="240" class="t-b bad-fill">different → conflict → rename to -2</text>
         <line x1="606" y1="276" x2="174" y2="276" class="s-line bad-stroke" marker-end="url(#a3b)"/>
-        <text x="390" y="268" text-anchor="middle" class="t">④ announce nas-2.local with 4 addresses</text>
+        <text x="390" y="268" text-anchor="middle" class="t">④ announce nas-2.local</text>
         <rect x="44" y="290" width="290" height="34" rx="6" class="bad-tint"/>
-        <text x="56" y="312" class="t-b bad-fill">⑤ rival claim on my IPs → rename</text>
+        <text x="56" y="312" class="t-b bad-fill">⑤ clashing records → rename too</text>
         <!-- tally -->
-        <text x="170" y="374" text-anchor="middle" class="t-b">ended as nas-319</text>
-        <text x="610" y="374" text-anchor="middle" class="t-b">ended as nas-67</text>
+        <text x="170" y="374" text-anchor="middle" class="t-b">reached nas-319</text>
+        <text x="610" y="374" text-anchor="middle" class="t-b">reached nas-67</text>
       </svg>
     </div>
-    <figcaption><b>Two honest daemons, one name, different answers.</b> Neither was broken; each was following the probing rule correctly. The printer advert ended up pointing at a host name that nobody was publishing an address for, so your iPhone could list the printer but could not connect to it. It also explains why <span class="mono">nas.local</span> stopped resolving from your Mac.</figcaption>
+    <figcaption><b>Two honest servers, one name, records that didn’t match.</b> While they fought, neither kept <span class="mono">nas.local</span>, which is why it stopped resolving from my Mac.</figcaption>
   </figure>
     </div>
 
     <!-- Exhibit D -->
     <div class="body span">
       <div class="section-head"><span class="label">Exhibit D · how I fixed it</span><h2>One owner per name</h2></div>
-      <p class="prose">The fix was a rule both servers could live with. My NAS’s Avahi owns the NAS name and its addresses. The container’s Avahi stops publishing a name or addresses at all and only announces the printer. Its SRV record still points at <code>nas.local</code>, which the NAS answers for. If you run Avahi in a Docker container with host networking, these are the three lines to copy into the container’s <code>avahi-daemon.conf</code>:</p>
+      <p class="prose">The fix was a rule both servers could live with. My NAS’s Avahi owns the NAS name and its addresses. The container’s Avahi stops publishing a name or addresses at all and only announces the printer. Its SRV record still points at <code>nas.local</code>, which the NAS answers for. One setting does it: <code>publish-addresses=no</code> in the container’s <code>/etc/avahi/avahi-daemon.conf</code>. The other two lines in my block are already Avahi’s defaults: <code>publish-hinfo</code> (a record naming the machine’s CPU and operating system) and <code>publish-workstation</code> (a <code>_workstation</code> service) are off unless you turn them on.</p>
       <pre>[publish]
 publish-addresses=no
 publish-hinfo=no
 publish-workstation=no</pre>
+      <p class="prose">Use it only on a host whose own Avahi already publishes its name, as DSM does. On a host with no Avahi of its own, leave <code>publish-addresses</code> on: the printer’s SRV record names the host, and nothing else would publish its address.</p>
       <figure><span class="label graphic-label">Exhibit D · Before and after the fix</span>
     <div class="scroll">
-      <svg viewBox="0 0 900 300" style="min-width:760px" role="img" aria-label="Before: both daemons publish an A record for nas.local with different addresses and conflict. After: DSM publishes the A record; the container publishes only PTR, SRV and TXT, and its SRV points at DSM's name.">
+      <svg viewBox="0 0 900 300" style="min-width:760px" role="img" aria-label="Before: both Avahi servers publish address records for nas.local that don't match, and conflict. After: DSM publishes the address records; the container publishes only PTR, SRV and TXT, and its SRV points at DSM's name.">
         <defs>
           <marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="m-fill"/></marker>
         </defs>
@@ -683,8 +689,8 @@ publish-workstation=no</pre>
         <rect x="236" y="76" width="180" height="186" rx="8" class="s-box"/>
         <text x="326" y="100" text-anchor="middle" class="t-b">Container’s Avahi</text>
         <rect x="248" y="114" width="156" height="46" rx="6" class="bad-tint"/>
-        <text x="258" y="133" class="t-b bad-fill">A nas ×4</text>
-        <text x="258" y="151" class="t-s">incl. 2 docker IPs</text>
+        <text x="258" y="133" class="t-b bad-fill">A nas</text>
+        <text x="258" y="151" class="t-s">records don’t match</text>
         <rect x="248" y="170" width="156" height="24" rx="5" class="c-tint"/><text x="258" y="187" class="t c-fill">PTR printer</text>
         <rect x="248" y="198" width="156" height="24" rx="5" class="m-tint"/><text x="258" y="215" class="t m-fill">SRV → nas</text>
         <rect x="248" y="226" width="156" height="24" rx="5" class="y-tint"/><text x="258" y="243" class="t y-fill">TXT capabilities</text>
@@ -702,7 +708,7 @@ publish-workstation=no</pre>
         <text x="576" y="100" text-anchor="middle" class="t-b">DSM’s Avahi</text>
         <rect x="498" y="114" width="156" height="46" rx="6" class="k-tint"/>
         <text x="508" y="133" class="t-b">A nas</text>
-        <text x="508" y="151" class="t-s">.5 .6 only</text>
+        <text x="508" y="151" class="t-s">.5 .6</text>
         <rect x="686" y="76" width="180" height="186" rx="8" class="s-box"/>
         <text x="776" y="100" text-anchor="middle" class="t-b">Container’s Avahi</text>
         <rect x="698" y="114" width="156" height="46" rx="6" class="ok-tint"/>
@@ -716,8 +722,27 @@ publish-workstation=no</pre>
         <text x="676" y="276" text-anchor="middle" class="t-s">printer records point at DSM’s name: no conflict</text>
       </svg>
     </div>
-    <figcaption><b>The difference is one record.</b> Only the container’s A record moves: it disappears, and the SRV record that used to point at the contested name now points at the one DSM answers for.</figcaption>
+    <figcaption><b>The difference is one setting.</b> The container’s address records, its A and reverse lookup records, disappear. The SRV record still points at <span class="mono">nas</span>, but now only DSM answers for that name.</figcaption>
   </figure>
+      <h3 style="padding-top:8px">The whole fix, step by step</h3>
+      <ol class="checklist steps">
+        <li><div><h3>Pin the image and add the driver</h3><p>Build the AirPrint container from 1.2.0 with Epson’s ESC/P-R driver and the setting above. <a href="https://maimul.github.io/blog/001-airprint-for-any-printer/">No. 001</a> has the whole Dockerfile and compose file.</p><pre>FROM chuckcharlie/cups-avahi-airprint:1.2.0
+RUN apk add --no-cache epson-inkjet-printer-escpr
+RUN sed -i -E \
+      "s/^#?publish-addresses=.*/publish-addresses=no/" \
+      /etc/avahi/avahi-daemon.conf</pre></div></li>
+        <li><div><h3>Point the queue at the printer’s fixed address</h3><p>Reserve the printer’s address in your router first. Then send the queue to its raw port, with the ESC/P-R driver, retrying on errors. <code>airprint</code> is the container’s name in No. 001.</p><pre>sudo docker exec airprint lpadmin -p EPSON_L3250 -E \
+  -v socket://10.0.0.7:9100 \
+  -m lsb/usr/epson-inkjet-printer-escpr/Epson-L3250_Series-epson-escpr-en.ppd \
+  -o printer-error-policy=retry-job</pre></div></li>
+        <li><div><h3>Let the NAS take its name back</h3><p>Restart the NAS’s own Avahi once, over SSH, so it drops the number.</p><pre>sudo systemctl restart avahi</pre></div></li>
+        <li><div><h3>Check it worked</h3><p>On the NAS, Avahi should be running under the plain name. On a Mac, that name should resolve to the NAS. Then print a page from your phone.</p><pre># on the NAS
+ps -eo args | grep "[a]vahi-daemon:"
+# expect: avahi-daemon: running [nas.local]
+
+# on a Mac (Ctrl-C to stop)
+dns-sd -G v4 nas.local</pre></div></li>
+      </ol>
     </div>
 
     <!-- Exhibit E -->
@@ -771,7 +796,7 @@ publish-workstation=no</pre>
       <div class="obit">
         <span class="label">Obituary</span>
         <h3>The ipp backend, CUPS 2.4.19</h3>
-        <p>Died 19 October inside an Alpine container, on every job it was given, of signal 11. It is remembered for crashing just after checking each job was valid, while its printer-monitor thread was running. It is survived by a plain socket to port 9100, which now carries every page. In lieu of flowers, please send ESC/P-R.</p>
+        <p>Died 19 October inside an Alpine container, on every job it was given, of signal 11. It is remembered for crashing just after checking each job was valid, while its printer-monitor thread was running. It is survived by the socket backend, a plain connection to port 9100, which now carries every page. In lieu of flowers, please send ESC/P-R.</p>
       </div>
       <p class="closing prose">The photo came out at 21:03. Fifteen minutes later my NAS had its own name back: <code>nas.local</code>, no number. One name, one owner. And the printer, the first suspect anyone looks at, had been innocent all along.</p>
       <span class="stamp" aria-label="Case closed">Case closed</span>
@@ -781,16 +806,21 @@ publish-workstation=no</pre>
     <div class="body span">
       <div class="section-head"><span class="label">If this happens to you</span><h2>A printer that shows up but won’t print: check these in order</h2></div>
       <ol class="checklist">
-        <li><div><h3>Is the queue paused?</h3><p>On the print server, a queue marked <i>disabled</i> has given up. Turn it back on, and set it to retry so one failure can’t stop it for months.</p><pre>lpstat -p
+        <li><div><h3>Is the queue paused?</h3><p>On the print server, a queue marked <i>disabled</i> has given up. Turn it back on, and set it to retry so one failure can’t stop it for months. If CUPS runs in a container, run these through <code>docker exec &lt;container&gt;</code>.</p><pre>lpstat -p
 cupsenable &lt;queue&gt;
 lpadmin -p &lt;queue&gt; -o printer-error-policy=retry-job</pre></div></li>
         <li><div><h3>Did the printer’s address change?</h3><p>Give the printer a DHCP reservation in your router, and point the queue at that address.</p></div></li>
-        <li><div><h3>Does the host in the advert resolve?</h3><p>The first command shows which host and port the printer’s advert names; the second must return an address for that host. If it doesn’t, your phone can list the printer but never reach it.</p><pre>dns-sd -L "&lt;printer name&gt;" _ipp._tcp
-dns-sd -G v4 &lt;host&gt;.local</pre></div></li>
-        <li><div><h3>Is something renaming itself?</h3><p>A name ending in <code>-2</code>, <code>-3</code> or higher means a conflict. On a Linux box or NAS, check what Avahi is calling itself:</p><pre>ps -eo args | grep "[a]vahi-daemon:"</pre></div></li>
-        <li><div><h3>Two Bonjour servers on one machine?</h3><p>With Docker host networking, let the host own the name. In the container’s <code>avahi-daemon.conf</code>, set <code>publish-addresses=no</code>, <code>publish-hinfo=no</code> and <code>publish-workstation=no</code>.</p></div></li>
+        <li><div><h3>Does the host in the advert resolve?</h3><p>The first command shows which host and port the printer’s advert names; the second must return an address for that host. If it doesn’t, your phone can list the printer but never reach it.</p><pre># on a Mac (Ctrl-C to stop)
+dns-sd -L "&lt;printer name&gt;" _ipp._tcp
+dns-sd -G v4 &lt;host&gt;.local
+
+# on Linux
+avahi-browse -rt _ipp._tcp
+avahi-resolve -n &lt;host&gt;.local</pre></div></li>
+        <li><div><h3>Is something renaming itself?</h3><p>A name with a number suffix, such as <code>-2</code> or <code>-3</code>, means a conflict. On a Linux box or NAS, check what Avahi is calling itself:</p><pre>ps -eo args | grep "[a]vahi-daemon:"</pre></div></li>
+        <li><div><h3>Two Avahi servers on one machine?</h3><p>With Docker host networking, if the host runs its own Avahi (a Synology NAS does), let it own the name: set <code>publish-addresses=no</code> in the container’s <code>/etc/avahi/avahi-daemon.conf</code>. If the host has no Avahi of its own, leave it on, or nothing will publish the host’s address.</p></div></li>
         <li><div><h3>Gibberish from port 9100?</h3><p>The raw port expects the printer’s own language. Use the manufacturer’s driver (ESC/P-R for Epson inkjets) or send the job over IPP instead.</p></div></li>
-        <li><div><h3>“Backend failed”?</h3><p>One of CUPS’s helpers crashed. Its <code>error_log</code> says which one and how, so read it before blaming the printer.</p></div></li>
+        <li><div><h3>“Backend failed”?</h3><p>The backend couldn’t deliver the job. CUPS’s <code>error_log</code> says whether it failed or crashed, so read it before blaming the printer:</p><pre>grep "returned status" /var/log/cups/error_log</pre></div></li>
       </ol>
       <div class="takeaways">
         <span class="label">Key takeaways</span>
@@ -807,16 +837,16 @@ dns-sd -G v4 &lt;host&gt;.local</pre></div></li>
       <div class="section-head"><span class="label">Field guide</span><h2>Where else this can bite you</h2></div>
       <div class="guide">
         <div><h3>It stays on one network</h3><p>Multicast does not cross routers, VLANs or subnets. A guest Wi-Fi on its own subnet will not see the printer unless the router reflects mDNS.</p></div>
-        <div><h3>Answers are cached</h3><p>Devices remember adverts until their time-to-live runs out, often 75 minutes. That is why a stale “@ nas-67” lingered after the fix.</p></div>
+        <div><h3>Answers are cached</h3><p>Devices remember adverts until their time-to-live runs out, often 75 minutes, so an old name can linger for a while after a fix.</p></div>
         <div><h3>Wi-Fi client isolation</h3><p>Some access points stop wireless devices talking to each other. The question never reaches the printer.</p></div>
-        <div><h3>Port 5353 must be free</h3><p>A firewall blocking UDP 5353 breaks discovery with no error. Two servers sharing that port on one machine is how this whole story started.</p></div>
+        <div><h3>Port 5353 must be open</h3><p>A firewall blocking UDP 5353 breaks discovery with no error. Two servers on one machine can share the port, as mine still do: the trouble starts when both claim one name with different answers.</p></div>
       </div>
     </div>
 
     <!-- Try it -->
     <div class="body span">
       <div class="section-head"><span class="label">Try it at home</span><h2>Explore Bonjour on your own network</h2></div>
-      <p class="prose">Each command runs until you press Ctrl-C. Work down the record chain from the top, the way Exhibit B does.</p>
+      <p class="prose">Each <code>dns-sd</code> command runs until you press Ctrl-C. Work down the record chain from the top, the way Exhibit B does.</p>
       <div class="cmds">
         <div class="cmd"><div class="cmd-top"><span class="cmd-what">List printers (PTR records)</span><span class="label cmd-where">Mac Terminal</span></div><div class="cmd-row"><pre>dns-sd -B _ipp._tcp</pre><button class="copy" type="button">Copy</button></div></div>
         <div class="cmd"><div class="cmd-top"><span class="cmd-what">One printer’s host, port and capabilities (SRV + TXT)</span><span class="label cmd-where">Mac Terminal</span></div><div class="cmd-row"><pre>dns-sd -L "AirPrint EPSON_L3250 @ nas" _ipp._tcp</pre><button class="copy" type="button">Copy</button></div></div>
@@ -831,7 +861,7 @@ dns-sd -G v4 &lt;host&gt;.local</pre></div></li>
       <div class="section-head"><span class="label">Puzzle corner</span><h2>Test yourself</h2></div>
       <div class="quiz">
         <details><summary><span class="q">Q1</span><span>Your iPhone lists a printer but every job fails to connect. Which record in the chain is most likely missing?</span></summary><p class="a">The <b>A record</b> for the host named in the SRV record. The PTR, SRV and TXT records got it into the list; without an address the phone has nowhere to send the job.</p></details>
-        <details><summary><span class="q">Q2</span><span>Two Avahi servers on one machine both announce <code>nas.local</code>. Why is that only sometimes a problem?</span></summary><p class="a">Identical answers are allowed. It becomes a conflict when the records differ, as here, where one server also listed the Docker bridge addresses. Different answers trigger the rename rule.</p></details>
+        <details><summary><span class="q">Q2</span><span>Two Avahi servers on one machine both announce <code>nas.local</code>. Why is that only sometimes a problem?</span></summary><p class="a">Identical answers are allowed. It becomes a conflict when their records for that name differ, as they did here. Different answers trigger the rename rule.</p></details>
         <details><summary><span class="q">Q3</span><span>Why did printing raw data to port 9100 produce gibberish?</span></summary><p class="a">Port 9100 passes bytes straight to the printer. The data was PWG raster, which this Epson only understands over IPP, not on its raw port. Sending ESC/P-R, the printer’s native format, fixed it.</p></details>
       </div>
     </div>
@@ -840,12 +870,22 @@ dns-sd -G v4 &lt;host&gt;.local</pre></div></li>
     <div class="body span">
       <div class="section-head"><span class="label">Glossary</span><h2>Words from this issue</h2></div>
       <dl class="gloss">
+        <dt>AirPrint</dt><dd>Apple’s way of printing from iPhones, iPads and Macs without installing drivers.</dd>
+        <dt>Bonjour</dt><dd>Apple’s name for mDNS plus DNS-SD: how devices find each other on a home network.</dd>
+        <dt>Advert</dt><dd>The PTR, SRV and TXT records a printer announces so phones can find it.</dd>
+        <dt>CUPS</dt><dd>The standard print server on Linux and macOS. It queues jobs and runs them through drivers.</dd>
         <dt>mDNS</dt><dd>Multicast DNS. Name lookups answered by the devices themselves on the local network.</dd>
         <dt>DNS-SD</dt><dd>DNS service discovery. Uses PTR, SRV and TXT records to describe services like printers.</dd>
         <dt>Avahi</dt><dd>The Linux implementation of mDNS and DNS-SD. Synology DSM uses it.</dd>
+        <dt>DSM</dt><dd>DiskStation Manager, the operating system on Synology NASes. It runs its own Avahi.</dd>
+        <dt>Container Manager</dt><dd>Synology’s app for running Docker containers on DSM.</dd>
+        <dt>Alpine Linux</dt><dd>A small Linux distribution that many Docker images, this one included, are built on.</dd>
         <dt>Probe</dt><dd>The “anyone own this name?” question a device asks before claiming a name.</dd>
         <dt>Host networking</dt><dd>A Docker mode where the container shares the host’s network stack, ports included.</dd>
         <dt>IPP</dt><dd>Internet Printing Protocol. How the iPhone sends the job to CUPS, on port 631.</dd>
+        <dt>Backend</dt><dd>The CUPS helper that sends a job to the printer, such as <code>ipp</code> or <code>socket</code>.</dd>
+        <dt>Filter</dt><dd>CUPS’s name for a step that converts a job; the printer’s driver is one.</dd>
+        <dt>PWG raster</dt><dd>A standard page-image format for IPP printers. This Epson reads it over IPP, not on port 9100.</dd>
         <dt>ESC/P-R</dt><dd>Epson’s native printer language. What the printer actually understands on port 9100.</dd>
         <dt>URF</dt><dd>Apple’s raster format for AirPrint, and the TXT key that advertises support for it.</dd>
       </dl>
@@ -859,7 +899,8 @@ dns-sd -G v4 &lt;host&gt;.local</pre></div></li>
       <div><span class="label">Multicast DNS</span><a href="https://www.rfc-editor.org/rfc/rfc6762">RFC 6762</a>: how names are claimed, probed and defended.</div>
       <div><span class="label">Service discovery</span><a href="https://www.rfc-editor.org/rfc/rfc6763">RFC 6763</a>: the PTR, SRV and TXT records behind every printer list.</div>
       <div><span class="label">Avahi</span><a href="https://manpages.debian.org/avahi-daemon.conf.5">avahi-daemon.conf(5)</a>: the <code>publish-*</code> settings used in the fix.</div>
-      <div><span class="label">The relay</span><a href="https://github.com/chuckcharlie/cups-avahi-airprint">chuckcharlie/cups-avahi-airprint</a>: the CUPS and Avahi image, including its notes on Synology.</div>
+      <div><span class="label">The image</span><a href="https://github.com/chuckcharlie/cups-avahi-airprint/tree/v1.2.0">chuckcharlie/cups-avahi-airprint, v1.2.0</a>: the CUPS and Avahi image my AirPrint container runs. The main branch’s README describes 2.x, including its notes on running beside a NAS’s own Avahi.</div>
+      <div><span class="label">Backend status</span><a href="https://github.com/OpenPrinting/cups/blob/2.4.x/scheduler/job.c">CUPS <code>scheduler/job.c</code></a>: how <code>error_log</code> tells a backend that failed from one that crashed.</div>
       <div><span class="label">The crash</span><a href="https://github.com/OpenPrinting/cups/blob/2.4.x/backend/ipp.c">CUPS <code>backend/ipp.c</code></a>: the ipp backend and its printer-monitor thread.</div>
       <div><span class="label">The driver</span><a href="https://pkgs.alpinelinux.org/packages?name=epson-inkjet-printer-escpr">epson-inkjet-printer-escpr</a> on Alpine; the L3250 is supported from 1.7.15.</div>
       <div><span class="label">About this edition</span>Names and addresses are examples: the NAS is <code>nas.local</code> at 10.0.0.5 and 10.0.0.6, the printer is at 10.0.0.7.</div>
