@@ -357,13 +357,13 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
   <nav class="til-nav" aria-label="Site"><a href="../">← maimul.github.io</a><a href="feed.xml">RSS</a></nav>
   <header class="nameplate">
     <div class="earline">
-      <span class="label">Vol. 1 · 12 issues</span>
+      <span class="label">Vol. 1 · 14 issues</span>
       <span class="label">Maimul’s notebook</span>
     </div>
     <h1 class="title">Today <span class="title-i">I</span> Learned</h1>
     <p class="motto">All the bugs that are fit to print</p>
     <div class="dateline">
-      <span class="label">Latest: Friday, 1 January 2027</span>
+      <span class="label">Latest: Thursday, 31 December 2026</span>
       <span class="label">Home lab · cloud · infrastructure</span>
       <span class="label">Free to read</span>
     </div>
@@ -377,13 +377,15 @@ pre { margin: 0; overflow-x: auto; background: var(--paper-2); padding: 10px 12p
         <h2 id="lead-h" class="lead-head"><a href="028-apple-container-one-vm-per-container/">Myth: Every Linux Container on a Mac Shares One Big VM</a></h2>
         <p class="deck">It&#x27;s true for Docker Desktop, OrbStack, Podman, Podman Desktop, Colima, Lima and Rancher Desktop; Apple&#x27;s open-source container tool breaks it by giving every container a lightweight VM of its own. Here&#x27;s how that works, what it costs, which tool to pick, and how to run your first container.</p>
         <div class="lead-learn"><span class="label">What you’ll learn</span><ul><li>Why every Mac container tool needs a VM, and the one design choice that splits them: one shared VM or one VM per container.</li><li>What runs when you type container run: the API server, its helpers, the per-container VM and vminitd.</li><li>The trade-offs of a VM per container, including the memory that doesn&#x27;t come back.</li><li>How apple/container compares with seven other Mac container tools, and how to install it and run a first container.</li></ul></div>
-        <span class="label">Friday, 1 January 2027 · <a class="read" href="028-apple-container-one-vm-per-container/">Read the issue →</a></span>
+        <span class="label">Thursday, 31 December 2026 · <a class="read" href="028-apple-container-one-vm-per-container/">Read the issue →</a></span>
       </div>
     </article>
     <section class="earlier" aria-labelledby="earlier-h">
       <h2 id="earlier-h" class="label">Earlier editions</h2>
       <ol class="issues">
-      <li><span class="label">No. 027 · 1 Jan 2027</span><h3 class="issue-head"><a href="027-release-please-release-prs/">“I Have Created a Release”: An Interview with release-please</a></h3><p>release-please keeps one pull request open with your next version and changelog, and releases nothing until you merge it. In an imagined interview it explains how it picks a version and who builds it. Then I weigh it against its rivals, and you leave with a setup you can copy.</p><span class="label">Related to: release-please · conventional-commits · semver · github-actions</span></li>
+      <li><span class="label">No. 027 · 31 Dec 2026</span><h3 class="issue-head"><a href="027-release-please-release-prs/">“I Have Created a Release”: An Interview with release-please</a></h3><p>release-please keeps one pull request open with your next version and changelog, and releases nothing until you merge it. In an imagined interview it explains how it picks a version and who builds it. Then I weigh it against its rivals, and you leave with a setup you can copy.</p><span class="label">Related to: release-please · conventional-commits · semver · github-actions</span></li>
+      <li><span class="label">No. 026 · 1 Jan 2027</span><h3 class="issue-head"><a href="026-my-first-odxtools-pull-requests/">The People v. My First Pull Requests</a></h3><p>On the last day of 2026 I opened my first pull requests to odxtools, a Python library for automotive diagnostic databases. The first seven drew six review points. Here&#x27;s how I proved each fix, how I checked every claim against the code before I agreed or argued, and why three of the four claims about my own change came down to code I had copied.</p><span class="label">Related to: open-source · code-review · pull-requests · python</span></li>
+      <li><span class="label">No. 025 · 1 Jan 2027</span><h3 class="issue-head"><a href="025-odxtools-diagnostic-databases-in-python/">BA 12 01: Learning to Read Car Diagnostics With odxtools</a></h3><p>A car&#x27;s diagnostic messages are a few hex bytes, and what they mean lives in a separate ODX database that most people only meet inside commercial tools. Here is my expedition through Mercedes-Benz&#x27;s open-source odxtools: what the database describes, who uses the library, what lives next to it, and a quick start you can run on a laptop without a car.</p><span class="label">Related to: odx · odxtools · python · automotive</span></li>
       <li><span class="label">No. 024 · 28 Dec 2026</span><h3 class="issue-head"><a href="024-eleven-rules-none-receiving/">Eleven Rules, None Receiving</a></h3><p>I moved a domain&#x27;s email from Cloudflare to Google Workspace. Twelve days later, eleven routing rules were still switched on and not one of them was getting mail. Here&#x27;s how a domain&#x27;s email really works, and how to move it without losing addresses.</p><span class="label">Related to: email · dns · mx-records · google-workspace</span></li>
       <li><span class="label">No. 023 · 1 Dec 2026</span><h3 class="issue-head"><a href="023-git-commit-signing-end-to-end/">My Name Was on the Commit. That Proved Nothing.</a></h3><p>A fix was ready to merge when GitHub stopped it: commits must have verified signatures. Here&#x27;s what a commit signature is, whether you get one by default (you don&#x27;t), who needs one, and how to set it up with an SSH key, from the first command to the check that says it worked.</p><span class="label">Related to: git · github · commit-signing · ssh-keys</span></li>
       <li><span class="label">No. 022 · 29 Nov 2026</span><h3 class="issue-head"><a href="022-bring-your-own-runner/">The Runner Job</a></h3><p>When my GitHub Actions minutes ran out, every CI run ended in one second and nothing new could merge. Here&#x27;s how I moved the whole CI onto a small ARM board and my Mac while GitHub still runs the show: the three-container crew, the caps that keep it from crowding the app the board already runs, a one-line switch, and the steps that went wrong.</p><span class="label">Related to: github-actions · self-hosted-runners · ci · docker</span></li>

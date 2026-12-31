@@ -6,12 +6,12 @@
   <atom:link href="https://maimul.github.io/blog/feed.xml" rel="self" type="application/rss+xml"/>
   <description>One thing I learned, written up like a newspaper feature.</description>
   <language>en</language>
-  <lastBuildDate>Fri, 01 Jan 2027 09:00:00 +0800</lastBuildDate>
+  <lastBuildDate>Thu, 31 Dec 2026 09:00:00 +0800</lastBuildDate>
   <item>
     <title>Myth: Every Linux Container on a Mac Shares One Big VM</title>
     <link>https://maimul.github.io/blog/028-apple-container-one-vm-per-container/</link>
     <guid isPermaLink="true">https://maimul.github.io/blog/028-apple-container-one-vm-per-container/</guid>
-    <pubDate>Fri, 01 Jan 2027 09:00:00 +0800</pubDate>
+    <pubDate>Thu, 31 Dec 2026 09:00:00 +0800</pubDate>
     <description>It&#x27;s true for Docker Desktop, OrbStack, Podman, Podman Desktop, Colima, Lima and Rancher Desktop; Apple&#x27;s open-source container tool breaks it by giving every container a lightweight VM of its own. Here&#x27;s how that works, what it costs, which tool to pick, and how to run your first container.</description>
     <category>apple-container</category>
     <category>containerization</category>
@@ -26,7 +26,7 @@
     <title>“I Have Created a Release”: An Interview with release-please</title>
     <link>https://maimul.github.io/blog/027-release-please-release-prs/</link>
     <guid isPermaLink="true">https://maimul.github.io/blog/027-release-please-release-prs/</guid>
-    <pubDate>Fri, 01 Jan 2027 09:00:00 +0800</pubDate>
+    <pubDate>Thu, 31 Dec 2026 09:00:00 +0800</pubDate>
     <description>release-please keeps one pull request open with your next version and changelog, and releases nothing until you merge it. In an imagined interview it explains how it picks a version and who builds it. Then I weigh it against its rivals, and you leave with a setup you can copy.</description>
     <category>release-please</category>
     <category>conventional-commits</category>
@@ -35,6 +35,36 @@
     <category>changelog</category>
     <category>monorepo</category>
     <category>release-automation</category>
+  </item>
+  <item>
+    <title>The People v. My First Pull Requests</title>
+    <link>https://maimul.github.io/blog/026-my-first-odxtools-pull-requests/</link>
+    <guid isPermaLink="true">https://maimul.github.io/blog/026-my-first-odxtools-pull-requests/</guid>
+    <pubDate>Fri, 01 Jan 2027 09:00:00 +0800</pubDate>
+    <description>On the last day of 2026 I opened my first pull requests to odxtools, a Python library for automotive diagnostic databases. The first seven drew six review points. Here&#x27;s how I proved each fix, how I checked every claim against the code before I agreed or argued, and why three of the four claims about my own change came down to code I had copied.</description>
+    <category>open-source</category>
+    <category>code-review</category>
+    <category>pull-requests</category>
+    <category>python</category>
+    <category>typing</category>
+    <category>pytest</category>
+    <category>odx</category>
+    <category>odxtools</category>
+  </item>
+  <item>
+    <title>BA 12 01: Learning to Read Car Diagnostics With odxtools</title>
+    <link>https://maimul.github.io/blog/025-odxtools-diagnostic-databases-in-python/</link>
+    <guid isPermaLink="true">https://maimul.github.io/blog/025-odxtools-diagnostic-databases-in-python/</guid>
+    <pubDate>Fri, 01 Jan 2027 09:00:00 +0800</pubDate>
+    <description>A car&#x27;s diagnostic messages are a few hex bytes, and what they mean lives in a separate ODX database that most people only meet inside commercial tools. Here is my expedition through Mercedes-Benz&#x27;s open-source odxtools: what the database describes, who uses the library, what lives next to it, and a quick start you can run on a laptop without a car.</description>
+    <category>odx</category>
+    <category>odxtools</category>
+    <category>python</category>
+    <category>automotive</category>
+    <category>uds</category>
+    <category>can-bus</category>
+    <category>diagnostics</category>
+    <category>open-source</category>
   </item>
   <item>
     <title>Eleven Rules, None Receiving</title>
