@@ -291,23 +291,23 @@ h2{margin:0 0 .7em;font:800 clamp(30px,4.4vw,46px)/1.05 var(--display);font-stre
       <p class="section-intro">One thing I figured out, written up like a newspaper feature: what broke, what I thought was going on, what was actually true, with diagrams and the dead ends left in.</p>
       <!-- blog:latest -->
       <ul class="posts">
+        <li><a class="post" href="blog/028-apple-container-one-vm-per-container/">
+          <span class="post-meta"><span class="post-no">No. 028</span><span>1 Jan 2027</span></span>
+          <h3>Myth: Every Linux Container on a Mac Shares One Big VM</h3>
+          <p>It&#x27;s true for Docker Desktop, OrbStack, Podman, Podman Desktop, Colima, Lima and Rancher Desktop; Apple&#x27;s open-source container tool breaks it by giving every container a lightweight VM of its own. Here&#x27;s how that works, what it costs, which tool to pick, and how to run your first container.</p>
+          <span class="post-tags">apple-container · containerization · containers</span>
+        </a></li>
+        <li><a class="post" href="blog/027-release-please-release-prs/">
+          <span class="post-meta"><span class="post-no">No. 027</span><span>1 Jan 2027</span></span>
+          <h3>“I Have Created a Release”: An Interview with release-please</h3>
+          <p>release-please keeps one pull request open with your next version and changelog, and releases nothing until you merge it. In an imagined interview it explains how it picks a version and who builds it. Then I weigh it against its rivals, and you leave with a setup you can copy.</p>
+          <span class="post-tags">release-please · conventional-commits · semver</span>
+        </a></li>
         <li><a class="post" href="blog/024-eleven-rules-none-receiving/">
           <span class="post-meta"><span class="post-no">No. 024</span><span>28 Dec 2026</span></span>
           <h3>Eleven Rules, None Receiving</h3>
           <p>I moved a domain&#x27;s email from Cloudflare to Google Workspace. Twelve days later, eleven routing rules were still switched on and not one of them was getting mail. Here&#x27;s how a domain&#x27;s email really works, and how to move it without losing addresses.</p>
           <span class="post-tags">email · dns · mx-records</span>
-        </a></li>
-        <li><a class="post" href="blog/023-git-commit-signing-end-to-end/">
-          <span class="post-meta"><span class="post-no">No. 023</span><span>1 Dec 2026</span></span>
-          <h3>My Name Was on the Commit. That Proved Nothing.</h3>
-          <p>A fix was ready to merge when GitHub stopped it: commits must have verified signatures. Here&#x27;s what a commit signature is, whether you get one by default (you don&#x27;t), who needs one, and how to set it up with an SSH key, from the first command to the check that says it worked.</p>
-          <span class="post-tags">git · github · commit-signing</span>
-        </a></li>
-        <li><a class="post" href="blog/022-bring-your-own-runner/">
-          <span class="post-meta"><span class="post-no">No. 022</span><span>29 Nov 2026</span></span>
-          <h3>The Runner Job</h3>
-          <p>When my GitHub Actions minutes ran out, every CI run ended in one second and nothing new could merge. Here&#x27;s how I moved the whole CI onto a small ARM board and my Mac while GitHub still runs the show: the three-container crew, the caps that keep it from crowding the app the board already runs, a one-line switch, and the steps that went wrong.</p>
-          <span class="post-tags">github-actions · self-hosted-runners · ci</span>
         </a></li>
       </ul>
       <!-- /blog:latest -->

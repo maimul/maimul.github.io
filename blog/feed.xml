@@ -6,7 +6,36 @@
   <atom:link href="https://maimul.github.io/blog/feed.xml" rel="self" type="application/rss+xml"/>
   <description>One thing I learned, written up like a newspaper feature.</description>
   <language>en</language>
-  <lastBuildDate>Mon, 28 Dec 2026 09:00:00 +0800</lastBuildDate>
+  <lastBuildDate>Fri, 01 Jan 2027 09:00:00 +0800</lastBuildDate>
+  <item>
+    <title>Myth: Every Linux Container on a Mac Shares One Big VM</title>
+    <link>https://maimul.github.io/blog/028-apple-container-one-vm-per-container/</link>
+    <guid isPermaLink="true">https://maimul.github.io/blog/028-apple-container-one-vm-per-container/</guid>
+    <pubDate>Fri, 01 Jan 2027 09:00:00 +0800</pubDate>
+    <description>It&#x27;s true for Docker Desktop, OrbStack, Podman, Podman Desktop, Colima, Lima and Rancher Desktop; Apple&#x27;s open-source container tool breaks it by giving every container a lightweight VM of its own. Here&#x27;s how that works, what it costs, which tool to pick, and how to run your first container.</description>
+    <category>apple-container</category>
+    <category>containerization</category>
+    <category>containers</category>
+    <category>macos</category>
+    <category>virtualization</category>
+    <category>docker</category>
+    <category>podman</category>
+    <category>open-source</category>
+  </item>
+  <item>
+    <title>“I Have Created a Release”: An Interview with release-please</title>
+    <link>https://maimul.github.io/blog/027-release-please-release-prs/</link>
+    <guid isPermaLink="true">https://maimul.github.io/blog/027-release-please-release-prs/</guid>
+    <pubDate>Fri, 01 Jan 2027 09:00:00 +0800</pubDate>
+    <description>release-please keeps one pull request open with your next version and changelog, and releases nothing until you merge it. In an imagined interview it explains how it picks a version and who builds it. Then I weigh it against its rivals, and you leave with a setup you can copy.</description>
+    <category>release-please</category>
+    <category>conventional-commits</category>
+    <category>semver</category>
+    <category>github-actions</category>
+    <category>changelog</category>
+    <category>monorepo</category>
+    <category>release-automation</category>
+  </item>
   <item>
     <title>Eleven Rules, None Receiving</title>
     <link>https://maimul.github.io/blog/024-eleven-rules-none-receiving/</link>
