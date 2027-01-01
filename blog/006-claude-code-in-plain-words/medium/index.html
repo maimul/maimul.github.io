@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Code, in Plain Words</title>
+<meta name="description" content="My posts about AI coding agents keep leaning on words like tool, context, permission mode and hook. This is the one page that explains them, in the order you meet them when you ask Claude Code to do something, so every other post can link here.">
+<meta name="author" content="Maimul">
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://maimul.github.io/blog/006-claude-code-in-plain-words/">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Claude Code, in Plain Words">
+<meta property="og:description" content="My posts about AI coding agents keep leaning on words like tool, context, permission mode and hook. This is the one page that explains them, in the order you meet them when you ask Claude Code to do something, so every other post can link here.">
+<meta property="og:url" content="https://maimul.github.io/blog/006-claude-code-in-plain-words/">
+<meta property="article:published_time" content="2026-11-13">
+<meta property="article:tag" content="claude-code">
+<meta property="article:tag" content="glossary">
+<meta property="article:tag" content="ai-coding-agents">
+<meta property="article:tag" content="permissions">
+<meta property="article:tag" content="context">
+<style>body{max-width:700px;margin:2rem auto;padding:0 1rem;font:18px/1.6 Georgia,serif}img{max-width:100%;height:auto}pre{overflow-x:auto;background:#f4f4f4;padding:1rem}</style>
+</head>
+<body>
+<article>
+<h1>Claude Code, in Plain Words</h1>
+<p><em>My posts about AI coding agents keep leaning on words like tool, context, permission mode and hook. This is the one page that explains them, in the order you meet them when you ask Claude Code to do something, so every other post can link here.</em></p>
+<figure><img src="https://maimul.github.io/blog/006-claude-code-in-plain-words/cover.png" alt="Claude Code, in Plain Words"></figure>
+<h3>TL;DR</h3>
+<p>Claude Code is a program on your machine; Claude is the AI model it works with. Claude decides each step, and Claude Code carries it out through named tools such as Bash and Edit, after a permission check. Everything Claude knows about your project and this session comes from its context: your messages, the files it read, and CLAUDE.md. Settings files, skills, subagents, hooks and MCP servers are the ways you shape all of that.</p>
+<h3>Related to</h3>
+<p>Claude Code · AI coding agents · Glossary · Permissions · Context</p>
+<h3>What you’ll learn</h3>
+<ol><li>What happens between your prompt and Claude’s answer, step by step.</li><li>Which words belong to Claude, which to Claude Code, and which to git or the shell.</li><li>How permission checks, permission rules and permission modes fit together.</li><li>Where each setting, skill and instruction file lives, and which one wins.</li></ol>
+<h3>Who it’s for</h3>
+<p>Anyone starting with Claude Code, and anyone reading my other posts who meets a word they don’t know.</p>
+<p><strong>Level:</strong> beginner. No code needed.</p>
+<hr>
+<p>While reviewing a draft post about Claude Code hooks (scripts you set Claude Code to run at certain moments, such as just before a tool runs), I stopped at a line about the Edit tool and had to ask: is Edit a shell command, one you’d type in your terminal, or something of Claude’s? I work with Claude Code all the time and still wasn’t sure. If I had to ask, you probably would too.</p>
+<p>Every term below has a link of its own, so my other posts can point here instead of explaining the same word again, slightly differently each time.</p>
+<p>It describes Claude Code 2.1.308, as of October 2026. Claude Code changes quickly; for anything newer, the official glossary is the place to check.</p>
+<p><strong>So what actually happens between your prompt and Claude’s answer?</strong></p>
+<hr>
+<h3>Explain it simply: The kitchen</h3>
+<p>Claude is the chef: it reads the order and decides what to cook next. Claude Code is the kitchen: the knives and stove (tools), the order tickets on the rail (context), the house recipe book (CLAUDE.md), and the rule that some dishes need the manager’s OK (the permission check). The chef never cooks without the kitchen.</p>
+<h3>By the numbers</h3>
+<ul><li>3 steps Claude repeats on every task: gather context, act, check the result.</li><li>6 permission modes, from asking before nearly every action to almost never asking.</li><li>4 layers of settings files, from your company’s down to your home folder’s.</li></ul>
+<h3>Correction</h3>
+<p>While writing this, I thought <code>--dangerously-skip-permissions</code> switched off every check. It doesn’t: <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#permission-rule">deny rules and ask rules</a> (lines in your settings that block a tool call or make it ask you first), a hook that blocks, and the guard on a few dangerous deletes still apply.</p>
+<p><strong>Updated December 2026:</strong> an earlier version said ask rules and dangerous deletes stop a call in bypassPermissions mode (they ask you first), that read-only commands never ask (they usually don’t), that nothing in your files can override managed settings (you can still make a few security settings stricter), and that my other posts already link here (none did yet).</p>
+<hr>
+<h2>From your prompt to Claude’s answer</h2>
+<p>You type a <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#prompt">prompt</a>. Claude Code adds it to the <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#context">context</a>, the pile of everything Claude can see, which already holds your <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#claude-md">CLAUDE.md</a> instructions and the conversation so far. It sends that to <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#claude">Claude</a>, the model, which decides the next step.</p>
+<p>Usually the next step is a <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#tool-call">tool call</a>: “use <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#edit">Edit</a> on this file, replacing this text”. Claude Code runs the <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#permission-check">permission check</a>, and if the call is allowed, runs the <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#tool">tool</a>. The result goes back into the context, and Claude decides again. That cycle is the <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#agentic-loop">agentic loop</a>. When Claude answers you instead of calling a tool, the <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#turn">turn</a> ends.</p>
+<figure><img src="https://maimul.github.io/blog/006-claude-code-in-plain-words/medium/fig-1.png" alt="You send a prompt. Inside Claude Code, the prompt joins the context, which also holds CLAUDE.md and earlier results. The context is sent to Claude, the AI model, which decides the next step. If that step is a tool call, Claude Code runs the permission check: hooks, then rules, then the permission mode. If allowed, the tool runs and its result goes back into the context; if denied, Claude is told. This agentic loop repeats until Claude answers you, which ends the turn."><figcaption><strong>Every action Claude asks for goes through Claude Code.</strong> Each one is a tool call that Claude Code checks, runs and reports back, and the loop repeats until Claude answers you.</figcaption></figure>
+<blockquote>“Claude decides; Claude Code acts.”</blockquote>
+<h2>Claude, Claude Code and the agent</h2>
+<h3>Claude Code · a program from Anthropic</h3>
+<p>A program you run in your terminal, and also in VS Code, JetBrains and a desktop app, that lets Claude work on your code. The docs call it the harness: it holds the tools, runs them, checks permissions, keeps the context and loads your settings. You start it with the <code>claude</code> command.</p>
+<h3>Claude · Anthropic’s AI model</h3>
+<p>The AI model Claude Code sends the context to. It reads it and decides each next step: which tool to use, or what to answer. It never touches your files itself; it asks Claude Code to, through a tool.</p>
+<h3>The agent · my word</h3>
+<p>On this blog, Claude and Claude Code working together. When it matters which half did something, I name it. Not the same as the <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#agent-tool">Agent tool</a>, which starts <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#subagent">subagents</a>.</p>
+<h3>Agentic loop · Claude Code</h3>
+<p>The cycle in the graphic above. The docs sum it up as: gather context, act, check the result, and repeat until done. Each tool result shapes the next decision, and you can interrupt at any point to steer it.</p>
+<h2>Prompts, turns and sessions</h2>
+<h3>Prompt · general</h3>
+<p>What you type to Claude Code. Sending one starts a turn.</p>
+<h3>Turn · Claude Code</h3>
+<p>One complete response. It starts when you send a prompt and ends when Claude finishes answering, with any number of tool calls in between.</p>
+<h3>Session · Claude Code</h3>
+<p>One conversation, tied to the folder you started in, with its own context. In your shell, <code>claude -c</code> continues the last one. Inside Claude Code, the <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#slash-command">slash command</a> <code>/resume</code> (a command you type at Claude Code’s own prompt) picks an older one, and <code>/clear</code> starts a new one while keeping the old one for <code>/resume</code>.</p>
+<h3>Transcript · Claude Code</h3>
+<p>A session saved as a file, by default under <code>~/.claude/projects/</code> (<code>~</code> is short for your home folder). Claude Code reads it back when you resume.</p>
+<h3>Checkpoint · Claude Code</h3>
+<p>A restore point made at each prompt. Claude Code keeps a copy of each file before Claude edits it, so <code>/rewind</code>, or pressing Esc twice, can put the code, the conversation or both back. Changes made through a Bash command usually aren’t undone.</p>
+<h2>How Claude acts: tools and tool calls</h2>
+<h3>Tool · Claude Code</h3>
+<p>An action Claude can take, under a name of Claude Code’s own: Bash, Read, Edit, Write and more. Tools are what let Claude act, not just answer.</p>
+<h3>Tool call · Claude Code</h3>
+<p>One use of a tool: its name plus its input, such as Edit with a file path, the text to find and the text to put in its place. Claude asks for it; Claude Code checks permission and runs it.</p>
+<p>The tools you’ll meet most, and whether each one asks you first in <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#manual-mode">Manual mode</a>, for files inside your project. Manual mode asks before most actions other than reading; a new terminal session starts in <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#auto-mode">auto mode</a> instead, which asks less (see the permission modes below).</p>
+<p><strong><code>Bash</code></strong><br>What it does: Runs a shell command, such as <code>git commit</code> or <code>npm test</code>. A shell is the program behind your terminal that runs typed commands; bash and zsh are two common ones. The Bash tool is Claude Code’s, named after bash, and it loads your own shell’s settings.<br>Asks you in Manual mode? yes, except read-only commands such as <code>ls</code>, <code>grep</code> or <code>git status</code>, which usually run without asking</p>
+<p><strong><code>Read</code></strong><br>What it does: Reads a file.<br>Asks you in Manual mode? no, except for files outside your project</p>
+<p><strong><code>Edit</code></strong><br>What it does: Changes part of an existing file: finds some text and replaces it.<br>Asks you in Manual mode? yes</p>
+<p><strong><code>Write</code></strong><br>What it does: Creates a file, or replaces all of its contents.<br>Asks you in Manual mode? yes</p>
+<p><strong><code>WebFetch</code>, <code>WebSearch</code></strong><br>What it does: Fetches a web page; searches the web.<br>Asks you in Manual mode? yes, except fetches from some documentation sites</p>
+<p><strong><code>Agent</code></strong><br>What it does: Starts a <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#subagent">subagent</a> for a side task.<br>Asks you in Manual mode? no</p>
+<p><strong><code>PowerShell</code></strong><br>What it does: Runs a command in PowerShell, Windows’ shell. On by default on most Windows setups; you switch it on elsewhere.<br>Asks you in Manual mode? yes</p>
+<p>On macOS, Linux and WSL (Linux inside Windows) there’s no separate search tool by default: Claude searches with <code>find</code> and <code>grep</code>, shell commands that search, through the Bash tool. Tools from <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#mcp">MCP servers</a> join the list with names like <code>mcp__github__search_repositories</code>.</p>
+<h2>Who says yes before a tool runs</h2>
+<h3>Permission check · my name for Claude Code’s permission system</h3>
+<p>Before a tool runs, Claude Code decides whether it may. A <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#hook">hook</a> gets the first say: it can block the call, or allow it. Then come your permission rules: deny and ask rules still count even if a hook allowed the call. If nothing has decided, the session’s permission mode does: in Manual mode Claude Code asks you; in auto mode a separate safety model (the docs call it the classifier) reviews the call instead.</p>
+<h3>Permission rule · Claude Code</h3>
+<p>A line in a settings file that allows, asks about or denies a tool call by name and pattern, such as <code>Bash(npm run test *)</code>, where <code>*</code> matches anything after it. Deny rules are checked first, then ask, then allow, and the first match wins. <code>/permissions</code> lists and edits them.</p>
+<h3>--dangerously-skip-permissions · a Claude Code start-up flag</h3>
+<p>A flag is an option you type after <code>claude</code>, like <code>-p</code>. This one starts a session in <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#bypass-permissions">bypassPermissions</a>, one of the permission modes below, which skips permission prompts. Deny rules and a hook that blocks still stop a call. Ask rules, and a few dangerous deletes such as removing your home folder, still need your OK: you’re asked in the terminal, and with nobody to ask, the call is denied. The docs say to use it only inside a container or a virtual machine: a sealed-off system where a mistake can’t damage your own computer.</p>
+<h3>Project trust · Claude Code (the docs now say “workspace trust”)</h3>
+<p>The first time you open a folder, Claude Code asks whether you trust it, and holds back some of the folder’s own configuration, such as its hooks, allow rules and MCP servers, until you say yes. A <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#non-interactive"><code>claude -p</code></a> run (a one-shot run, explained below) doesn’t ask: it runs the folder’s hooks and MCP servers but still ignores its allow rules, so before you run it in a folder you didn’t write, read that folder’s <code>.claude/</code> and <code>.mcp.json</code>.</p>
+<p>A <strong>permission mode</strong> is the session’s baseline for what runs without asking. In the terminal, Shift+Tab switches between the common ones; dontAsk is set with <code>--permission-mode dontAsk</code> instead. Since Claude Code 2.1.283, a session you start in a terminal begins in auto mode, unless your settings choose another mode. If auto mode isn’t available to you (an organization can turn it off), the session begins in Manual instead. A <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#non-interactive"><code>claude -p</code></a> run also begins in Manual.</p>
+<p><strong>Manual (written <code>default</code> in settings files, though terminal sessions start in auto)</strong><br>What runs without asking you: reads, most read-only commands and starting a subagent<br>Meant for: reviewing every action yourself</p>
+<p><strong><code>acceptEdits</code></strong><br>What runs without asking you: reads, file edits and common file commands such as <code>mkdir</code> (make a folder) and <code>mv</code> (move a file)<br>Meant for: code you’re reviewing as it changes</p>
+<p><strong><code>plan</code></strong><br>What runs without asking you: Claude proposes a plan before editing anything. Meanwhile reads run, plus commands the safety model approves when auto mode is available (otherwise only read-only commands)<br>Meant for: exploring before you change things</p>
+<p><strong><code>auto</code></strong><br>What runs without asking you: reads and edits in your project; everything else after the safety model reviews it, and ask rules still ask you<br>Meant for: long tasks, fewer prompts</p>
+<p><strong><code>dontAsk</code></strong><br>What runs without asking you: reads in your project folder, read-only commands and tools your rules pre-approve; anything that would ask is denied<br>Meant for: locked-down runs</p>
+<p><strong><code>bypassPermissions</code></strong><br>What runs without asking you: everything, except what deny rules or a blocking hook stop; ask rules and dangerous deletes still need your OK<br>Meant for: isolated containers and virtual machines only</p>
+<h2>What Claude knows, and for how long</h2>
+<h3>Context and context window · Claude Code</h3>
+<p>Context is everything Claude can see in this session: your messages, the files it has read, command output, CLAUDE.md, loaded skills and Claude Code’s own instructions. The context window is how much fits. If something about your project isn’t in the context, Claude doesn’t know it. <code>/context</code> shows what’s using the space.</p>
+<h3>CLAUDE.md · Claude Code</h3>
+<p>A file of instructions you write for Claude: conventions, how to run the tests, things to always do. Claude Code adds it to the context at the start of every session. It can sit in the repo, the project folder git tracks (<code>./CLAUDE.md</code> or <code>./.claude/CLAUDE.md</code>), or in <code>~/.claude/CLAUDE.md</code> for all your projects, and all of them load. If a repo has an <code>AGENTS.md</code>, an instructions file written for AI coding agents in general, and no CLAUDE.md, Claude reads that instead. <code>/init</code> drafts one; <code>/memory</code> edits it. It’s advice: Claude usually follows it, but nothing enforces it.</p>
+<h3>Auto memory · Claude Code</h3>
+<p>Notes Claude writes for itself from your corrections and preferences, kept between sessions. <code>/memory</code> turns it on or off and shows the notes.</p>
+<h3>System reminder · Claude Code</h3>
+<p>A message Claude Code adds to the conversation to give Claude context: your CLAUDE.md, the list of skills, a note that a file changed, or text a hook returned. Claude reads them; you don’t see them as chat messages.</p>
+<h3>Compaction · Claude Code</h3>
+<p>When the context window is nearly full, Claude Code summarizes the conversation to free space. <code>/compact</code> does it on demand. The project’s CLAUDE.md is read again afterwards, but instructions you only typed in the chat may be lost.</p>
+<h2>Where everything lives, and which file wins</h2>
+<h3>The .claude folder · Claude Code</h3>
+<p>Where Claude Code keeps configuration. Each project has its own <code>.claude/</code> for settings, skills, subagents and more; <code>~/.claude/</code> in your home folder holds your defaults for every project.</p>
+<h3>Settings files · Claude Code</h3>
+<p>JSON files (a plain-text format for settings) for permission rules, hooks, the model and more, in layers; a <code>--settings</code> start-up flag can add one more. When the same single value is set in two layers, the higher one (further left in the graphic below) wins. Lists, such as permission rules and hooks, add up across layers. <code>/config</code> opens a settings screen.</p>
+<h3>Managed settings · Claude Code</h3>
+<p>Settings an organization’s IT team enforces for everyone. Your own settings files can’t override them, except to make a few security settings stricter.</p>
+<figure><img src="https://maimul.github.io/blog/006-claude-code-in-plain-words/medium/fig-2.png" alt="Four places Claude Code reads configuration from, from strongest to weakest: managed settings set by an organization; .claude/settings.local.json in the repo, just for you; the repo&#x27;s committed files, CLAUDE.md, .claude/settings.json, .claude/skills, .claude/agents and .mcp.json; and your home folder&#x27;s ~/.claude with settings.json, CLAUDE.md, skills, agents and session transcripts. For a single setting, or two subagents with the same name, the higher layer, further left, wins; lists such as rules and hooks add up. CLAUDE.md files all load. Skills go the other way: a skill in your home folder beats the repo&#x27;s skill with the same name."><figcaption><strong>Four places, one order for settings.</strong> A setting in a higher layer wins: your company’s, then your personal one in the repo, then the repo’s shared one, then your home folder’s. Subagents with the same name follow the same order, so the repo’s beats your home folder’s. Skills go the other way: for a skill with the same name in both places, the one in your home folder beats the repo’s. CLAUDE.md files don’t compete: every one that applies is loaded. “Committed” means saved into the repo with git, so everyone working on it gets the file.</figcaption></figure>
+<h2>Ways to shape what the agent can do</h2>
+<h3>Slash command · Claude Code (the docs now say just “command”)</h3>
+<p>Something you type into Claude Code starting with <code>/</code>, such as <code>/clear</code>, <code>/compact</code> or <code>/hooks</code>. Some are built in; skills add more. Not the same as a shell command, which Claude runs through the Bash tool.</p>
+<h3>Skill · Claude Code, on the Agent Skills open standard</h3>
+<p>A folder with a <code>SKILL.md</code> file of instructions, and sometimes scripts, for one kind of task. Claude loads it when a task needs it, or you run it with <code>/skill-name</code>. It lives in <code>.claude/skills/</code> or <code>~/.claude/skills/</code>.</p>
+<h3>Subagent · Claude Code</h3>
+<p>A helper Claude starts, through the Agent tool, for a side task. It has its own context, works on the task and hands back a summary, which keeps the main conversation small. Built-in ones include Explore and Plan (a subagent, not plan mode); your own live in <code>.claude/agents/</code>.</p>
+<h3>Hook · Claude Code</h3>
+<p>Something you register, usually in a settings file: when this event happens, run this, usually a script. Events include a session starting and a tool being about to run. Unlike CLAUDE.md, a hook runs every time its event happens. <a href="https://maimul.github.io/blog/004-green-gate-red-commit/">No. 004</a> shows one failing quietly.</p>
+<h3>MCP and MCP servers · Model Context Protocol, an open standard</h3>
+<p>MCP is a standard way to plug tools into AI apps. An MCP server is a program that gives Claude extra tools, such as access to Slack, a database or a browser. Add one with <code>claude mcp add</code> or a <code>.mcp.json</code> file in the repo; <code>/mcp</code> shows what’s connected.</p>
+<h3>Plugin · Claude Code</h3>
+<p>A bundle of skills, hooks, subagents and MCP servers that you install as one package. A plugin’s skills are named <code>plugin-name:skill-name</code>.</p>
+<h2>Two ways to run it, and side-by-side copies</h2>
+<h3>claude -p · a way to run Claude Code, not a permission mode</h3>
+<p>Runs one prompt and exits, with nobody at the keyboard: for scripts and CI (checks a server runs on every change). It starts in Manual mode, so a tool call that would need your answer is denied unless a rule or a hook allows it.</p>
+<h3>Worktree · git, used by Claude Code</h3>
+<p>A second working folder for the same git repo, on its own branch (git’s name for a separate line of work). <code>claude -w</code> runs a session in one under <code>.claude/worktrees/</code>, and a subagent can get its own, so parallel work doesn’t edit the same files.</p>
+<h2>Check your version, then see each part live with slash commands</h2>
+<h3>1. <code>claude --version</code></h3>
+<p>Typed in your shell: which Claude Code you have. This page describes 2.1.308. If yours is newer and something here doesn’t match, the docs win.</p>
+<h3>2. <code>/context</code></h3>
+<p>What’s in Claude’s context right now, and how full it is.</p>
+<h3>3. <code>/permissions</code></h3>
+<p>Your permission rules, by settings file, to view, add or remove.</p>
+<h3>4. <code>/memory</code></h3>
+<p>Your CLAUDE.md files and auto memory.</p>
+<h3>5. <code>/hooks</code></h3>
+<p>Every hook Claude Code has loaded.</p>
+<h3>6. <code>/mcp</code></h3>
+<p>Connected MCP servers.</p>
+<h3>7. <code>/config</code></h3>
+<p>The settings screen, including the model.</p>
+<h3>8. <code>/resume</code></h3>
+<p>Earlier sessions, to pick one up again.</p>
+<h3>Key takeaways</h3>
+<ol><li><strong>Claude decides; Claude Code acts.</strong> Every action is a tool call that Claude Code checks and runs.</li><li><strong>Claude knows your project only through its context.</strong> CLAUDE.md, the files it read and text from hooks are how it learns.</li><li><strong>Hooks, rules, then the mode.</strong> That’s the order Claude Code checks them in before a tool runs, and any of them can say no.</li></ol>
+<p>So, the question that started this page: Edit isn’t a shell command, and it isn’t Claude’s. It’s a Claude Code tool, one Claude asks for and Claude Code runs. That difference matters: <code>/rewind</code> can undo an Edit, but usually not a change made through a Bash command. Next time a post of mine says “the Edit tool”, the link brings you here.</p>
+<h2>Every word with its own link</h2>
+<p>On the original post every term above has its own link, and an A to Z index lists them all: <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/">Claude Code, in Plain Words</a>.</p>
+<h3>Sources and further reading</h3>
+<p><strong>This page</strong><br>Checked against Claude Code 2.1.308, October 2026.</p>
+<p><strong>Glossary</strong><br><a href="https://code.claude.com/docs/en/glossary">Claude Code glossary</a>: the official definitions, and many more terms.</p>
+<p><strong>The loop</strong><br><a href="https://code.claude.com/docs/en/how-claude-code-works">How Claude Code works</a>: the agentic loop, models and tools.</p>
+<p><strong>Tools</strong><br><a href="https://code.claude.com/docs/en/tools-reference">Tools reference</a>: every built-in tool and which need permission.</p>
+<p><strong>Permissions</strong><br><a href="https://code.claude.com/docs/en/permission-modes">Permission modes</a> and <a href="https://code.claude.com/docs/en/permissions">permission rules</a>.</p>
+<p><strong>Memory</strong><br><a href="https://code.claude.com/docs/en/memory">How Claude remembers your project</a>: CLAUDE.md and auto memory.</p>
+<p><strong>Settings</strong><br><a href="https://code.claude.com/docs/en/settings">Settings files and precedence</a>; <a href="https://code.claude.com/docs/en/commands">every slash command</a>.</p>
+</article>
+</body>
+</html>
