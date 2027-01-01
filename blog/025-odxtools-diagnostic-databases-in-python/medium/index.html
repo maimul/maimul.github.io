@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BA 12 01: Learning to Read Car Diagnostics With odxtools</title>
+<meta name="description" content="A car&#x27;s diagnostic messages are a few hex bytes, and what they mean lives in a separate ODX database that most people only meet inside commercial tools. Here is my expedition through Mercedes-Benz&#x27;s open-source odxtools: what the database describes, who uses the library, what lives next to it, and a quick start you can run on a laptop without a car.">
+<meta name="author" content="Maimul">
+<meta name="robots" content="noindex">
+<meta property="og:type" content="article">
+<meta property="og:title" content="BA 12 01: Learning to Read Car Diagnostics With odxtools">
+<meta property="og:description" content="A car&#x27;s diagnostic messages are a few hex bytes, and what they mean lives in a separate ODX database that most people only meet inside commercial tools. Here is my expedition through Mercedes-Benz&#x27;s open-source odxtools: what the database describes, who uses the library, what lives next to it, and a quick start you can run on a laptop without a car.">
+<meta property="article:published_time" content="2027-01-01">
+<meta property="article:tag" content="odx">
+<meta property="article:tag" content="odxtools">
+<meta property="article:tag" content="python">
+<meta property="article:tag" content="automotive">
+<meta property="article:tag" content="uds">
+<meta property="article:tag" content="can-bus">
+<meta property="article:tag" content="diagnostics">
+<meta property="article:tag" content="open-source">
+<style>body{max-width:700px;margin:2rem auto;padding:0 1rem;font:18px/1.6 Georgia,serif}img{max-width:100%;height:auto}pre{overflow-x:auto;background:#f4f4f4;padding:1rem}</style>
+</head>
+<body>
+<article>
+<h1>BA 12 01: Learning to Read Car Diagnostics With odxtools</h1>
+<p><em>A car&#x27;s diagnostic messages are a few hex bytes, and what they mean lives in a separate ODX database that most people only meet inside commercial tools. Here is my expedition through Mercedes-Benz&#x27;s open-source odxtools: what the database describes, who uses the library, what lives next to it, and a quick start you can run on a laptop without a car.</em></p>
+<figure><img src="https://maimul.github.io/blog/025-odxtools-diagnostic-databases-in-python/cover.png" alt="BA 12 01: Learning to Read Car Diagnostics With odxtools"></figure>
+<h3>TL;DR</h3>
+<p>UDS, the protocol diagnostic tools use to talk to a car’s control units, sends compact bytes like <code>BA 12 01</code> and never says what they mean. The meaning lives in an ODX database (ISO 22901-1, ASAM MCD-2 D), shipped as a zipped PDX file. odxtools is an MIT-licensed, pure-Python library from Mercedes-Benz that reads and writes those databases, encodes and decodes UDS messages from them, and comes with a command line to list, decode, snoop, compare and check. It sends no requests to an ECU: its snoop command listens to a bus (and with <code>--active</code> sends ISO-TP flow control), so to talk to an ECU you pair it with python-can, can-isotp, udsoncan or doipclient. The somersault example in its GitHub repo lets you try all of it without a car.</p>
+<h3>Related to</h3>
+<p>ODX · PDX · UDS · CAN bus · ISO-TP · Python · odxtools · SOVD</p>
+<h3>What you’ll learn</h3>
+<ol><li>What an ODX diagnostic database describes, from services and parameters to units, trouble codes and bus settings, and how a PDX packs it.</li><li>How odxtools turns three bytes into a named service with values, and back again.</li><li>Who uses odxtools, how the project is run, and which tools sit next to it, open source and commercial.</li><li>A quick start to copy: install, load the somersault example, decode, snoop a trace and write the database back.</li></ol>
+<h3>Who it’s for</h3>
+<p>Python developers, test and tooling engineers, and anyone who meets CAN or UDS traffic and wants to know what the bytes mean. The quick start runs on a public example database, so you need no car and no CAN hardware.</p>
+<p><strong>Level:</strong> beginner to intermediate. You’ll want some Python and to be at ease with hex.</p>
+<hr>
+<p>The first sentence odxtools translated for me was three bytes long. I typed <code>BA 12 01</code>, and it answered: <code>do_forward_flips</code>, <code>forward_soberness_check=18</code>, <code>num_flips=1</code>.</p>
+<p>The control unit behind those bytes is imaginary: a gymnast that the library’s authors invented so their example has something to do. The bytes are real UDS (Unified Diagnostic Services), the request-and-answer protocol a tester (the client: a workshop tool, a test bench, a factory station or your laptop) uses to talk to a car’s electronic control units, or ECUs. What made them readable was a 30 KB zip file called <code>somersault.pdx</code>: a diagnostic database in a format called ODX (Open Diagnostic data eXchange).</p>
+<p>UDS messages are easy to capture and hard to read. A request goes out, an answer comes back, and both are hex. The first byte names a service. Everything after it is packed values, with no names, no units and no hint of where one value ends and the next begins. The missing half of the conversation is a database that says what every byte means, and it usually lives inside commercial tools.</p>
+<figure><img src="https://maimul.github.io/blog/025-odxtools-diagnostic-databases-in-python/medium/fig-1.png" alt="A car in side view with a few control units inside it, joined by a CAN bus to the diagnostic socket; one of them is the imaginary somersault ECU. A laptop, the tester, is plugged into the socket. Only bytes cross the wire: the request BA 12 01 goes to the ECU on CAN ID 0x7B, and the answer FA 01 FF comes back on CAN ID 0x1C8. On the laptop, odxtools reads them with the dictionary, somersault.pdx: the request is do_forward_flips with forward_soberness_check = 18 and num_flips = 1, the answer is grudging_forward with num_flips_done = 1 and sault_time = 255. odxtools sends no requests; python-can, can-isotp or udsoncan send the bytes."></figure>
+<p><em><strong>Only bytes cross the wire; the dictionary that names them stays with the tester.</strong> Follow the arrows: the ECU gets <code>BA 12 01</code> and answers <code>FA 01 FF</code>. The car is an illustration; the bytes are from my runs.</em></p>
+<p>So in December 2026 I went exploring with odxtools, the open-source Python library that Mercedes-Benz publishes for ODX. I wanted to know what the database describes, who uses the library and for what, how the project is run, what lives next to it, and how a newcomer gets from <code>pip install</code> to a decoded message. This is the log of that trip, with every output from my own runs on odxtools 11.9.0.</p>
+<p><strong>So what is in that zip file, and what can a laptop do with it?</strong></p>
+<hr>
+<h3>Explain it simply: A dictionary for a very terse language</h3>
+<p>A car’s control units speak in tiny coded phrases to save space on the wire: <code>BA 12 01</code>. Both sides agreed on a dictionary long before, and the car never sends it. The tester has to bring its own. ODX is the standard format for that dictionary, a PDX is the pocket edition in a zip, and odxtools is a Python reader for it that can print new copies too.</p>
+<h3>The expedition party</h3>
+<ul><li><strong><strong>odxtools</strong></strong> (MIT): The guide. Reads the dictionary aloud, and can print a fresh copy.</li><li><strong><strong>somersault.pdx</strong></strong> (30 KB): The practice ground: a made-up ECU that does flips, sulks and gets too hot.</li><li><strong><strong>The standard</strong></strong> (paywalled): The official map, ISO 22901-1. Its table of contents is free; the rest costs money.</li><li><strong><strong>udsoncan, can-isotp, python-can</strong></strong> (no ODX): The porters. They carry messages to the ECU and back, and can’t read a word of them.</li><li><strong><strong>Eclipse OpenSOVD</strong></strong> (incubating): The next country over: diagnostics as a web API, which still borrows the dictionary for older ECUs.</li></ul>
+<h3>By the numbers</h3>
+<ul><li>3 bytes in <code>BA 12 01</code>: one service and two values</li><li>8 ODX file categories odxtools reads and writes</li><li>186k downloads from PyPI (186,059 in the last 30 days, checked in December 2026)</li><li>0.4 days: the median wait for an outside pull request to be merged in 2026, counted in December 2026</li></ul>
+<h3>Correction</h3>
+<p>The README’s Python tour shows <code>session_start()</code> encoding two bytes, <code>10 00</code>. On 11.9.0 I got three: <code>10 00 00</code>. The request has a third parameter, <code>bribe</code>, and the database gives it a default value of 0. So every byte in this issue comes from my own runs, not from the docs.</p>
+<hr>
+<figure><img src="https://maimul.github.io/blog/025-odxtools-diagnostic-databases-in-python/medium/fig-2.png" alt="The key diagnostic terms on this page, drawn where each thing lives. On the tester, a laptop, odxtools turns names into BA 12 01, and the porters python-can, can-isotp and udsoncan carry it along the wire to the ECU in the car; FA 01 FF comes back. The dictionary, an ODX database, stays on the tester. Below, what the dictionary holds, and one message up close: the request BA 12 01, the answer FA 01 FF and a refusal, 7F BA 01 00, each byte read with the dictionary. The glossary at the end defines every term again."></figure>
+<p><em><strong>The scene again, with its parts named, and two close-ups: inside the dictionary, and one message.</strong> The colours follow the key under the scene; in the refusal, <code>BA</code> is magenta because it echoes the request. The glossary at the end defines each term in full.</em></p>
+<h2>From a paywall to three bytes that talk</h2>
+<p><strong>Dec · camp 1 · progress:</strong> I started with the map. ODX is ISO 22901-1:2008, which matches ASAM MCD-2 D 2.2.0, and both cost money. The free table of contents still makes a good map: the diagnostic data model starts on page 29 and fills more than 150 pages, followed by flash programming, ECU configuration, the PDX package in clause 9, the checker rules in Annex B and the XML schema in Annex C.</p>
+<p><strong>Lesson:</strong> When a standard is paywalled, read its table of contents, then read an implementation.</p>
+<p><strong>Dec · camp 2 · dead end:</strong> <code>pip install odxtools</code> gave me 11.9.0 and an <code>odxtools</code> command, but nothing to point it at. The wheel holds only the library. The somersault example lives in the repo’s <code>examples</code> folder, so I downloaded <code>somersault.pdx</code> from GitHub: 30,359 bytes.</p>
+<p><strong>Lesson:</strong> The example data is in the repo, not the package.</p>
+<p><strong>Dec · camp 3 · progress:</strong> <code>odxtools list somersault.pdx</code> drew the first map: four diagnostic layers. At the top, a protocol layer that here holds only bus settings: ten comparams and no services. Under it, a base variant with eight services, and two ECU variants. <code>somersault_lazy</code>, the “Sloppy variant of the somersault ECU”, has six services; <code>somersault_assiduous</code> has nine. The base variant and both ECU variants list the same CAN IDs: the ECU receives on <code>0x7b</code> and sends on <code>0x1c8</code>.</p>
+<p><strong>Lesson:</strong> Variants are written as differences. Lazy drops two of its parent’s services; assiduous adds a headstand.</p>
+<p><strong>Dec · camp 4 · progress:</strong> Then the three bytes. <code>odxtools decode somersault.pdx -d &#x27;BA 12 01&#x27; -D</code> answered that service <code>do_forward_flips</code> decodes them, as <code>sid=186</code> (<code>0xBA</code>), <code>forward_soberness_check=18</code> and <code>num_flips=1</code>.</p>
+<p><strong>Lesson:</strong> Without the database, <code>BA 12 01</code> is three numbers. With it, it’s a sentence.</p>
+<p><strong>Dec · camp 5 · dead end:</strong> I followed the README’s Python tour and checked each result. <code>session_start()</code> gave <code>10 00 00</code>, one byte more than the README shows (see the correction).</p>
+<p><strong>Lesson:</strong> Print the bytes. The database is the truth; the docs are a snapshot.</p>
+<p><strong>Dec · camp 5 · progress:</strong> Both directions in Python. Calling the service with two values built <code>ba 12 01</code>. The answer <code>FA 01 FF</code>, decoded against that request, came back as <code>grudging_forward</code> with <code>num_flips_done: 1</code> and <code>sault_time: 255</code>. A refusal, <code>7F BA 01 00</code>, came back as <code>flips_not_done</code> with <code>reason: 1</code>.</p>
+<p><strong>Lesson:</strong> Encoding and decoding read the same database, so a round trip is a free test.</p>
+<p><strong>Dec · camp 6 · progress:</strong> Listening without a car. With no CAN channel given, <code>odxtools snoop</code> reads standard input: text in the format of candump, the Linux tool that prints CAN frames. I wrote three frames by hand, a request on <code>07B</code> and two answers on <code>1C8</code>, and snoop printed the request, <code>... (response pending)</code>, and a positive response with <code>sault_time = 255</code>.</p>
+<p><strong>Lesson:</strong> You can practise bus decoding with a text file.</p>
+<p><strong>Dec · camp 7 · progress:</strong> Writing it back. <code>write_pdx_file()</code> turned the loaded database into a new PDX of about 30 KB with the same nine files (the size moves by a few bytes from run to run). Reloaded, it still had six services in the lazy variant, and the request still encoded as <code>ba 12 01</code>.</p>
+<p><strong>Lesson:</strong> Test a writer by reading back what it wrote.</p>
+<p><strong>Dec · camp 7 · incident:</strong> Then I shortened the reload to one line, <code>load_pdx_file(&quot;copy.pdx&quot;).ecus.somersault_lazy</code>, and the next call failed with <code>ReferenceError: weakly-referenced object no longer exists</code>. By default, the layers point back into the database through weak references (Python’s weakref: a link that doesn’t keep its target alive), so once nothing holds the <code>Database</code> object, those links die.</p>
+<p><strong>Lesson:</strong> Keep the database in a variable for as long as you use anything in it, or load with <code>use_weakrefs=False</code>.</p>
+<p><strong>Dec · camp 8 · the clue:</strong> A PDX is several files that point into each other, so I tested what a missing file does. I made a copy of the example without its six comparam files. In the default strict mode, loading stopped with <code>KeyError</code>: an ODXLINK (an ID reference that can point into another file) to <code>ISO_11898_2_DWCAN.CP_Baudrate</code> could not be resolved. In non-strict mode the lazy variant still had all six services, but its <code>get_can_receive_id()</code> returned <code>None</code>. Loading the copy plus the six files with <code>load_files()</code> brought back <code>0x7b</code> and <code>0x1c8</code>.</p>
+<p><strong>Lesson:</strong> Strict mode is how you find a dangling reference. Non-strict mode hides it.</p>
+<p><strong>Dec · camp 9 · progress:</strong> Two tools for database authors. <code>odxtools compare</code> put the two ECU variants side by side and listed what assiduous has over lazy: <code>do_backward_flips</code>, <code>headstand</code> and <code>set_operation_params</code>. <code>odxtools check</code>, added in December 2026, found 0 errors, 0 warnings and one info-level finding: in <code>flips_not_done</code>, the parameters <code>reason</code> and <code>reason_value</code> share bits 16 to 23.</p>
+<p><strong>Lesson:</strong> Compare is for release notes between database versions; check is a linter for the database itself.</p>
+<p><strong>Onward · the route:</strong> Past the dictionary live the tools that do the talking, then SOVD, where diagnostics is heading. The map below places them, and the neighbours section compares them.</p>
+<h2>The bytes travel on the wire. The meaning stays with the tester.</h2>
+<p>Car diagnostics, in its classic form, is a stack of levels. At the bottom is the wire: a CAN bus, whose frames carry at most 8 bytes (64 with CAN FD, its flexible data-rate version), or Ethernet. On top of CAN, ISO-TP (ISO 15765-2) splits longer messages into frames and joins them again; on Ethernet, DoIP (ISO 13400-2) carries the messages over IP instead. On top of both sits UDS (ISO 14229-1), with the requests and answers drawn in <a href="https://maimul.github.io/blog/025-odxtools-diagnostic-databases-in-python/#words">The words in one picture</a>, above.</p>
+<p>None of those levels says what the bytes mean. That is the database’s job, and ODX is the standard XML format for it. ASAM published ODX first in 2004, version 2.1 at the end of 2006 and version 2.2 on 18 May 2008; ISO adopted it as ISO 22901-1. An ODX database describes:</p>
+<ul><li><strong>Diagnostic layers</strong>, from a protocol layer down to the ECU variants, each inheriting from its parent.</li><li><strong>Services</strong>: a request, the positive responses and the negative responses, each a list of parameters at byte and bit positions.</li><li><strong>Data object properties</strong>: how raw bits become physical values, through a coded type, one of eight kinds of compu method and a unit.</li><li><strong>Trouble codes</strong>: a DTC-DOP lists each diagnostic trouble code with its text, so answers to UDS service <code>0x19</code> (read stored trouble codes) become readable.</li><li><strong>Comparams</strong>: bus speed, CAN IDs and timings, defined in ISO 22900-2 and kept as data.</li><li><strong>State charts</strong>, which say which state a service needs and where it leads, and <strong>variant identification</strong>, which says how to tell one ECU variant from another.</li></ul>
+<p>Diagnostics is one of eight file categories. The others hold flash data, ECU configuration, a function dictionary (an ODX file category, not this issue’s dictionary), jobs that span several ECUs (a job is a service that runs a program instead of sending one message), vehicle information, comparam specs and comparam subsets. A PDX packs them all into one zip with an <code>index.xml</code> catalogue.</p>
+<p>Where is this heading? SOVD (Service-Oriented Vehicle Diagnostics), from ASAM and, since May 2026, ISO 17978-1, defines a web API for discovering what a vehicle can do, diagnosing it, reconfiguring it and reprogramming it. AUTOSAR, an industry partnership that standardises ECU software, calls it a “Self-explaining protocol (no need for ODX based interpretation)”. The ECUs on the bus still speak UDS, though, and AUTOSAR describes the bridge as “based on predefined ODX definition of SOVD to UDS mapping”. SOVD moves the dictionary from the tester into the car; it doesn’t throw it away.</p>
+<figure><img src="https://maimul.github.io/blog/025-odxtools-diagnostic-databases-in-python/medium/fig-3.png" alt="Car diagnostics as a stack, with SOVD above it. The ODX database, shipped as a PDX, says what UDS bytes mean. UDS rides on ISO-TP over CAN or on DoIP over Ethernet, which go out on the wire. On the right, the open-source tools for each level: Eclipse OpenSOVD, odxtools (with odx-converter and ODX Commander beside it), udsoncan, can-isotp and doipclient, and python-can."></figure>
+<p><em><strong>Only the cyan level knows what anything means.</strong> Every level below it moves bytes without reading them, and SOVD on top still looks the meaning up in ODX data when it talks to a classic ECU. odxtools covers the cyan level, plus a listener (snoop) that reads CAN through python-can.</em></p>
+<h2>Nine files, four layers, and references that cross between files</h2>
+<p>A PDX is an ordinary zip. Its <code>index.xml</code> is a catalogue that lists every file with a MIME type such as <code>application/x-asam.odx.odx-d</code> and declares the ODX version, here 2.2.0. The somersault PDX holds nine files: the catalogue, one diagnostic layer container (<code>.odx-d</code>), one comparam spec (<code>.odx-c</code>), five comparam subsets (<code>.odx-cs</code>) and <code>jobs.py</code>, the code behind a single-ECU job.</p>
+<p>Inside the <code>.odx-d</code>, the four layers stack by inheritance, as the graphic shows, so one database can describe many ECU variants without copying a service.</p>
+<p>Files point into each other by <strong>ODXLINK</strong>, an ID reference that can name another file. The protocol layer’s comparam references point into the <code>.odx-cs</code> files, which is why the copy without them failed at camp 8. odxtools resolves every link when it loads the database, and in strict mode it stops at the first one it can’t find.</p>
+<figure><img src="https://maimul.github.io/blog/025-odxtools-diagnostic-databases-in-python/medium/fig-4.png" alt="The somersault.pdx zip holds nine files: index.xml lists them, somersault.odx-d holds the diagnostic layers, one comparam spec and five comparam subsets hold bus settings, and jobs.py holds a job&#x27;s code. Inside the odx-d, the protocol is inherited by the base variant, which is inherited by two ECU variants: lazy drops two services and has six, assiduous adds headstand and has nine. The protocol layer&#x27;s comparam references point into the comparam subset files."></figure>
+<p><em><strong>The zip is flat; the meaning is not.</strong> One file holds the layers, and they inherit from each other. The bus settings live in other files, and the yellow link is the kind of reference that breaks when one of those files is missing.</em></p>
+<h2>Six specimens: five from the somersault database, one built by hand</h2>
+<p>I loaded the example in Python and pulled out six things a database holds. It has no linear conversion, so I built one (S3), and no DTC-DOPs, so trouble codes appear here only as the ODX data model describes them.</p>
+<p>Specimen S1</p>
+<h3>A request</h3>
+<p><strong>Found in</strong><br>The service <code>do_forward_flips</code>. Its request has the long name “Do forward somersaults &amp; some other mischief”.</p>
+<p><strong>What it teaches</strong><br>Three parameters, placed by <code>BYTE-POSITION</code>. The first is a CODED-CONST with <code>CODED-VALUE</code> 186 and an 8-bit coded type; the other two are VALUEs that point at their DOPs with a <code>DOP-REF</code>.</p>
+<p>3 params, 3 bytes</p>
+<p>Specimen S2</p>
+<h3>A data object property</h3>
+<p><strong>Found in</strong><br>The DOP <code>boolean</code>, used by the answer to <code>session_start</code>.</p>
+<p><strong>What it teaches</strong><br>An 8-bit coded type with a TEXTTABLE compu method: 0 reads as <code>false</code>, 1 as <code>true</code>, and the physical type is a string. Encoding the answer with <code>can_do_backward_flips=&quot;true&quot;</code> gives <code>50 01</code>.</p>
+<p>TEXTTABLE</p>
+<p>Specimen S3</p>
+<h3>A linear conversion</h3>
+<p><strong>Found in</strong><br>Nowhere in the example: the somersault layers use only IDENTICAL (no change) and TEXTTABLE, so I wrote the XML for one by hand.</p>
+<p><strong>What it teaches</strong><br>LINEAR computes <code>(offset + factor × raw) / denominator</code>. With offset −40 and factor 1, odxtools read raw <code>0x82</code> (130) as 90 and encoded 90 back as 130. That is how one byte becomes a temperature.</p>
+<p>hand-built</p>
+<p>Specimen S4</p>
+<h3>Comparams</h3>
+<p><strong>Found in:</strong> <code>somersault_lazy</code>, with references into the <code>.odx-cs</code> files.</p>
+<p><strong>What it teaches</strong><br>Bus settings are data. <code>CP_Baudrate</code> is 500000. <code>CP_UniqueRespIdTable</code> holds 123 and 456, which <code>get_can_receive_id()</code> and <code>get_can_send_id()</code> report as <code>0x7b</code> and <code>0x1c8</code>. <code>CP_TesterPresentMessage</code> is <code>3e00</code>: UDS service <code>0x3E</code>, Tester Present, the keep-alive that holds the ECU in its session.</p>
+<p>0x7B · 0x1C8</p>
+<p>Specimen S5</p>
+<h3>A state chart</h3>
+<p><strong>Found in:</strong> <code>somersault_lazy</code>, which has two: <code>annoyed_chart</code> and <code>angry_chart</code>.</p>
+<p><strong>What it teaches:</strong> <code>session_start</code> needs the state <code>in_bed</code> and moves the ECU to <code>on_street</code> or <code>in_park</code>.</p>
+<p>needs in_bed</p>
+<p>Specimen S6</p>
+<h3>A global negative response</h3>
+<p><strong>Found in</strong><br>The base variant; <code>somersault_lazy</code> inherits it.</p>
+<p><strong>What it teaches</strong><br>Some refusals can answer any request, so a layer defines them once. <code>too_hot</code> is <code>7F</code>, then two constants this database defines, <code>FE</code> (named <code>too_hot_dummy</code>) and <code>A7</code> (<code>too_hot_id</code>), then a temperature byte: encoding it with <code>temperature=42</code> gave <code>7f fe a7 2a</code>.</p>
+<p>any service</p>
+<h2>How three bytes become a sentence</h2>
+<p>Here is the request from specimen S1, trimmed to the parameters. This XML, plus the two DOPs it points to, is all odxtools needs to read <code>BA 12 01</code>:</p>
+<pre>&lt;REQUEST ID=&quot;somersault.RQ.do_forward_flips&quot;&gt;
+  &lt;SHORT-NAME&gt;do_forward_flips&lt;/SHORT-NAME&gt;
+  &lt;PARAMS&gt;
+    &lt;PARAM xsi:type=&quot;CODED-CONST&quot;&gt;
+      &lt;SHORT-NAME&gt;sid&lt;/SHORT-NAME&gt;
+      &lt;BYTE-POSITION&gt;0&lt;/BYTE-POSITION&gt;
+      &lt;CODED-VALUE&gt;186&lt;/CODED-VALUE&gt;
+      &lt;DIAG-CODED-TYPE BASE-DATA-TYPE=&quot;A_UINT32&quot;
+          xsi:type=&quot;STANDARD-LENGTH-TYPE&quot;&gt;
+        &lt;BIT-LENGTH&gt;8&lt;/BIT-LENGTH&gt;
+      &lt;/DIAG-CODED-TYPE&gt;
+    &lt;/PARAM&gt;
+    &lt;PARAM xsi:type=&quot;VALUE&quot;&gt;
+      &lt;SHORT-NAME&gt;forward_soberness_check&lt;/SHORT-NAME&gt;
+      &lt;BYTE-POSITION&gt;1&lt;/BYTE-POSITION&gt;
+      &lt;DOP-REF ID-REF=&quot;somersault.DOP.soberness_check&quot;/&gt;
+    &lt;/PARAM&gt;
+    &lt;PARAM xsi:type=&quot;VALUE&quot;&gt;
+      &lt;SHORT-NAME&gt;num_flips&lt;/SHORT-NAME&gt;
+      &lt;BYTE-POSITION&gt;2&lt;/BYTE-POSITION&gt;
+      &lt;DOP-REF ID-REF=&quot;somersault.DOP.num_flips&quot;/&gt;
+    &lt;/PARAM&gt;
+  &lt;/PARAMS&gt;
+&lt;/REQUEST&gt;</pre>
+<p>To decode, odxtools looks for services whose coded constants match the message; <code>0xBA</code> is 186, so only <code>do_forward_flips</code> fits. It then reads each VALUE parameter at its byte position through its DOP. Both DOPs here are 8 bits unsigned with an IDENTICAL compu method, so <code>0x12</code> is 18 and <code>0x01</code> is 1. Encoding runs the same steps backwards.</p>
+<p>The answer adds one parameter kind and one detail. <code>num_flips_done</code> is a MATCHING-REQUEST-PARAM: it must repeat a byte of the request, which is why you decode an answer against the request that caused it. And <code>sault_time</code>’s DOP, <code>duration</code>, carries a unit, the second.</p>
+<p>On a CAN bus, each of these messages fits in one frame. In my trace, <code>03 BA 12 01 AA AA AA AA</code>, the <code>03</code> is ISO-TP’s header for a single frame with 3 bytes of payload, and the <code>AA</code> bytes are padding to fill the 8-byte frame. Longer messages get a first frame, consecutive frames and flow control from the receiver. can-isotp does that work in Python. snoop only listens, unless you add <code>--active</code> (it also needs <code>--channel</code> and <code>--tx</code>): then it sends the flow-control frames too. I had no CAN adapter to try it.</p>
+<figure><img src="https://maimul.github.io/blog/025-odxtools-diagnostic-databases-in-python/medium/fig-5.png" alt="The request BA 12 01 decoded byte by byte: BA is a coded constant that picks do_forward_flips; 12 and 01 are values read through 8-bit identical data object properties as 18 and 1. The answer FA 01 FF: FA is 0xBA plus 0x40, the positive response grudging_forward; 01 must repeat the request&#x27;s flip count; FF is sault_time, 255 seconds. A 7F BA 78 in between means the response is pending."></figure>
+<p><em><strong>The first byte picks the service; the DOPs read the values.</strong> Cyan bytes are fixed by the database and say which message this is. Magenta bytes carry the values, and one of them in the answer must echo the request.</em></p>
+<p>If you have read machine code, this layout will look familiar: a UDS request is built much like a CPU instruction.</p>
+<figure><img src="https://maimul.github.io/blog/025-odxtools-diagnostic-databases-in-python/medium/fig-6.png" alt="Side by side: the MIPS32 instruction addi $t0, $t1, 5, the 32-bit I-type word 0x21280005, splits into opcode 001000 (addi), rs 01001 ($t1), rt 01000 ($t0) and the immediate 5, and the UDS request BA 12 01 splits into the service ID BA (do_forward_flips), forward_soberness_check = 18 and num_flips = 1. In both, one field picks the operation and the others follow at positions that the MIPS32 manual or the ODX database sets; a disassembler or odxtools decode turns bytes into names, and an assembler or odxtools in Python turns names into bytes."></figure>
+<p><em><strong>Same shape: one field picks the operation, and the fields after it carry what it works on.</strong> MIPS calls them opcode (which operation), rs and rt (here the source and destination registers) and immediate (a number inside the instruction); I-type (I for immediate) is the name for this layout. Assembly writes the destination first (the manual’s format is <code>ADDI rt, rs, immediate</code>), but the encoding keeps rs at bits 25 to 21, as it does for ADD and SUB. An assembler turns the text into bits; a disassembler turns bits back into text. MIPS fields don’t line up with hex digits, so they are shown in bits; <code>$t1</code> is register 9, <code>$t0</code> register 8. One field is sometimes not enough: ADD and SUB share opcode 000000 and differ in the function field, the last six bits; <code>session_start</code> and <code>session_stop</code> share SID <code>0x10</code> and differ in a second CODED-CONST, <code>id</code>. MIPS32 Release 6 dropped ADDI and reused its opcode.</em></p>
+<p>Where the comparison breaks</p>
+<p><strong>One manual, many dictionaries.</strong> One public manual fixes the standard instructions for every MIPS32 chip of a release. An ECU’s fields are in its own dictionary, variant by variant, and most people only meet one inside commercial tools.</p>
+<p><strong>A program, not a conversation.</strong> A CPU runs a program. UDS is a conversation: a request goes out and an answer comes back, starting with the SID plus <code>0x40</code>, or with <code>0x7F</code> and a refusal code.</p>
+<p><strong>Names and units come along.</strong> ODX also carries names, units and conversions, such as offset and factor, that machine code doesn’t. So the closest match is a disassembler with debug symbols, which map machine code back to the names in the source code.</p>
+<p><strong>Fixed length, any length.</strong> Every instruction in that manual is 32 bits. UDS messages vary in length, as instructions do on x86 (Intel’s and AMD’s instruction set), and ISO-TP splits long ones into CAN frames.</p>
+<h2>Who uses odxtools, and how the project is run</h2>
+<p>odxtools has lived on GitHub, under the Mercedes-Benz organisation, since July 2021. It is MIT-licensed. Its README says it includes results of the SofDCar research project, funded by Germany’s Federal Ministry for Economic Affairs and Climate Action. It is pure Python (3.10 or newer), about 30,000 lines in the 11.9.0 package, and its dependencies are small and common: Jinja2, python-can, rich and a few helpers.</p>
+<p>The README lists the use cases its authors have in mind: prototyping against ECUs from Python, self-checks of newly built cars, workshop routines, analysing diagnostic sessions recorded with other tools, bridges to higher-level protocols such as HTTP, and code generators for low-cost ECUs. It is candid that “some of the use cases listed above are currently rather aspirational”. What it does today: decoding and encoding UDS messages, browsing a database, comparing database versions, snooping CAN traffic, and generating and writing PDX files.</p>
+<p>Two public users show the range. Eclipse OpenSOVD’s classic diagnostic adapter ships test ECU databases that its README says “have been generated via <code>odxtools</code>”, using Python scripts. And Mercedes-Benz’s own odex.viewer, an AGPL web viewer for ODX files, runs a server that requires <code>odxtools&gt;=11.7.1</code>. On PyPI, odxtools had 186,059 downloads in the last 30 days when I checked in December 2026, CI machines included.</p>
+<p>odxtools writes, too. Every ODX category has a Jinja2 template: nine templates (one per category plus <code>index.xml</code>) and 80 macro templates turn the Python objects back into XML, which is how camp 7 got a fresh PDX. You can build a database in code, too: <code>examples/somersaultecu.py</code> builds the whole somersault ECU in Python, and <code>mksomersaultpdx.py</code> writes it out with <code>write_pdx_file()</code>.</p>
+<p>How it’s run: the CI checks formatting with yapf, type-checks with mypy (<code>strict = true</code> in its config), lints with ruff, and runs the tests under coverage on Linux, Windows and macOS (Python 3.10 on Linux, the latest 3.x on all three). Every commit needs a DCO (Developer Certificate of Origin) sign-off line, <code>Signed-off-by: Firstname Lastname &lt;email&gt;</code>, with an email tied to your GitHub account; that replaced a CLA (contributor licence agreement) in May 2026. Discussion happens in GitHub issues, in English. The pace is quick: 24 GitHub releases in 2026, from 11.0.4 to 11.9.0. When I counted in December, 21 outside authors had opened 102 pull requests in 2026; 78 were merged, after a median wait of 0.4 days.</p>
+<h2>Who else lives on this map</h2>
+<p>I found no other maintained Python package that reads and writes ODX, which makes the neighbours in the table below partners more than rivals. udsoncan, a Python UDS client, has had a request for ODX support open since May 2021, and its maintainer wrote: “I would gladly accept a PR”. doipclient covers most of ISO 13400-2:2019.</p>
+<p>Eclipse OpenSOVD, an incubating Eclipse Automotive project, is where open-source SOVD is being built. Its odx-converter turns a PDX into a compact format called MDD, which its classic diagnostic adapter reads. For the converter you supply the ODX schema yourself: “Due to copyright, we can’t provide the required odx-schema at the moment.”</p>
+<p>On the commercial side, Vector’s ODXStudio edits ODX 2.0.1 and 2.2.0 data, and its checker (in all but the View variant) tests it against the ISO and ASAM rules and can correct some errors automatically. Vector’s CANdelaStudio keeps diagnostic specifications in its own CDD format and imports and exports ODX.</p>
+<p><em>Project and licence</em></p>
+<h3>odxtools<br>MIT</h3>
+<p>Its job on the map: Reads and writes the dictionary, encodes and decodes, plus the command line in the Field kit</p>
+<p>ODX? read, write</p>
+<h3>udsoncan<br>MIT</h3>
+<p>Its job on the map: UDS client: sessions, timeouts, the <code>0x78</code> wait</p>
+<p>ODX? no</p>
+<h3>can-isotp<br>MIT</h3>
+<p>Its job on the map: ISO-TP in Python, or a wrapper for the Linux kernel module</p>
+<p>ODX? no</p>
+<h3>python-can<br>LGPL-3.0</h3>
+<p>Its job on the map: Sends and reads CAN frames on many adapters; snoop uses it</p>
+<p>ODX? no</p>
+<h3>doipclient<br>MIT</h3>
+<p>Its job on the map: DoIP client with a connector for udsoncan</p>
+<p>ODX? no</p>
+<h3>ODX Commander<br>EPL-2.0</h3>
+<p>Its job on the map: VS Code extension: browse a PDX, edit unpacked ODX</p>
+<p>ODX? browse</p>
+<h3>OpenSOVD odx-converter<br>Apache-2.0</h3>
+<p>Its job on the map: Kotlin: PDX to MDD; you bring the schema</p>
+<p>ODX? convert</p>
+<h3>OpenSOVD classic diagnostic adapter<br>Apache-2.0</h3>
+<p>Its job on the map: Rust: SOVD calls to UDS over DoIP</p>
+<p>ODX? via MDD</p>
+<h3>odex.viewer<br>AGPL-3.0</h3>
+<p>Its job on the map: Web viewer for ODX, with a server built on odxtools</p>
+<p>ODX? via odxtools</p>
+<h3>Vector ODXStudio<br>commercial</h3>
+<p>Its job on the map: ODX authoring, with a checker in all but the View variant</p>
+<p>ODX? read, write</p>
+<h3>Vector CANdelaStudio<br>commercial</h3>
+<p>Its job on the map: Diagnostic specifications in CDD; compare view; exports a SOVD API description</p>
+<p>ODX? import/export</p>
+<h2>Your first afternoon with odxtools, in seven steps</h2>
+<p>Everything below runs in a terminal on macOS or Linux with Python 3.10 or newer, and needs no car. I ran each step in a fresh folder on odxtools 11.9.0; the outputs are copied from those runs.</p>
+<h3>1. Install it</h3>
+<p>A virtual environment keeps it away from your system Python. The version line proves the command is on your path.</p>
+<p><strong>Terminal:</strong> Make a virtual environment and install odxtools</p>
+<pre>python3 -m venv odx-venv
+source odx-venv/bin/activate
+pip install odxtools
+odxtools --version</pre>
+<pre>odxtools 11.9.0</pre>
+<h3>2. Fetch the example</h3>
+<p>The package ships no data, so download the somersault PDX from the repo, as of the 11.9.0 release. It should be 30,359 bytes.</p>
+<p><strong>Terminal:</strong> Download somersault.pdx from GitHub</p>
+<pre>BASE=https://raw.githubusercontent.com/mercedes-benz
+curl -LO $BASE/odxtools/11.9.0/examples/somersault.pdx
+ls -l somersault.pdx</pre>
+<h3>3. Draw the map</h3>
+<p>The overview table lists the four layers. Below it, each layer gets a short card. This is the lazy one:</p>
+<p><strong>Terminal:</strong> List the layers in the database</p>
+<pre>odxtools list somersault.pdx</pre>
+<pre>Diagnostic layer: &#x27;somersault_lazy&#x27;
+ Variant Type: ECU-VARIANT
+  CAN receive ID for protocol &#x27;somersault_protocol&#x27;: 0x7b
+  CAN send ID for protocol &#x27;somersault_protocol&#x27;: 0x1c8
+ Description:   Sloppy variant of the somersault ECU (lazy &lt; assiduous)</pre>
+<h3>4. Decode three bytes</h3>
+<p>Hand it the bytes and let it find the service.</p>
+<p><strong>Terminal:</strong> Find and decode the service for BA 12 01</p>
+<pre>odxtools decode somersault.pdx -d &#x27;BA 12 01&#x27; -D</pre>
+<pre>Binary data: ba 12 01
+Decoded by service &#x27;do_forward_flips&#x27; (decoding ECUs: somersault_lazy, somersault_assiduous)
+Decoded data:
+  sid=186 (0xba)
+  forward_soberness_check=18 (0x12)
+  num_flips=1 (0x1)</pre>
+<h3>5. Encode and decode in Python</h3>
+<p>Save this as <code>first_decode.py</code> next to the PDX. Calling a service encodes a request; <code>decode_response()</code> reads an answer against it. Keep <code>db</code> in a variable (see the checklist below).</p>
+<pre>import odxtools
+
+db = odxtools.load_pdx_file(&quot;somersault.pdx&quot;)
+ecu = db.ecus.somersault_lazy
+
+req = ecu.services.do_forward_flips(
+    forward_soberness_check=0x12, num_flips=1)
+print(req.hex(&quot; &quot;))
+
+answer = bytes.fromhex(&quot;FA 01 FF&quot;)
+for msg in ecu.decode_response(answer, req):
+    print(msg.coding_object.short_name, msg.param_dict)</pre>
+<p><strong>Terminal, same folder:</strong> Run it</p>
+<pre>python first_decode.py</pre>
+<pre>ba 12 01
+grudging_forward {&#x27;sid&#x27;: 250, &#x27;num_flips_done&#x27;: 1, &#x27;sault_time&#x27;: 255}</pre>
+<h3>6. Snoop a trace without a car</h3>
+<p>Write three CAN frames in candump’s format and pipe them in. With no <code>--channel</code>, snoop reads standard input. On Linux with a real adapter, <code>-c can0</code> listens live instead (not tried: I had no adapter).</p>
+<p><strong>Terminal, same folder:</strong> Write a three-frame trace and decode it</p>
+<pre>cat &gt; trace.txt &lt;&lt;&#x27;EOF&#x27;
+  can0  07B   [8]  03 BA 12 01 AA AA AA AA
+  can0  1C8   [8]  03 7F BA 78 AA AA AA AA
+  can0  1C8   [8]  03 FA 01 FF AA AA AA AA
+EOF
+odxtools snoop -v somersault_lazy somersault.pdx &lt; trace.txt</pre>
+<pre>request do_forward_flips:
+  forward_soberness_check = 18
+  num_flips = 1
+ ... (response pending)
+ positive response grudging_forward:
+      sault_time = 255</pre>
+<h3>7. Write it back and reload</h3>
+<p>Save this as <code>round_trip.py</code>. If the copy loads and encodes the same bytes, the writer kept what matters.</p>
+<pre>import odxtools
+
+db = odxtools.load_pdx_file(&quot;somersault.pdx&quot;)
+odxtools.write_pdx_file(&quot;copy.pdx&quot;, db)
+
+copy = odxtools.load_pdx_file(&quot;copy.pdx&quot;)
+ecu = copy.ecus.somersault_lazy
+req = ecu.services.do_forward_flips(
+    forward_soberness_check=0x12, num_flips=1)
+print(len(ecu.services), &quot;services, request&quot;, req.hex(&quot; &quot;))</pre>
+<p><strong>Terminal, same folder:</strong> Run it</p>
+<pre>python round_trip.py</pre>
+<pre>6 services, request ba 12 01</pre>
+<p>The steps used three of the seven subcommands. Here is the whole set; each runs as <code>odxtools &lt;subcommand&gt; somersault.pdx</code> plus the arguments shown:</p>
+<p><em>Subcommand</em></p>
+<h3>list</h3>
+<p>What it does: Summarises layers, services, parameters, DOPs, comparams and global negative responses</p>
+<p>Example: <code>-v somersault_lazy -s do_forward_flips -p</code></p>
+<h3>decode</h3>
+<p>What it does: Finds the service for hex bytes, and with <code>-D</code> decodes them</p>
+<p>Example: <code>-d &#x27;BA 12 01&#x27; -D</code></p>
+<h3>find</h3>
+<p>What it does: Finds services by part of their name</p>
+<p>Example: <code>-s flips</code></p>
+<h3>snoop</h3>
+<p>What it does: Decodes a session live from a CAN bus, or from candump text on standard input</p>
+<p>Example: <code>-v somersault_lazy &lt; trace.txt</code></p>
+<h3>compare</h3>
+<p>What it does: Lists new, removed and changed services and parameters between two layers or two databases</p>
+<p>Example: <code>-v somersault_assiduous somersault_lazy</code></p>
+<h3>check</h3>
+<p>What it does: Reports consistency findings, such as parameters that share bits</p>
+<p>Example: none</p>
+<h3>browse</h3>
+<p>What it does: An interactive browser that can also encode messages; needs <code>pip install &quot;odxtools[browse-tool]&quot;</code></p>
+<p>Example: none</p>
+<h2>If odxtools trips you up, check these in order</h2>
+<h3>1. ReferenceError: weakly-referenced object no longer exists</h3>
+<p>The <code>Database</code> object was thrown away while you still used a layer from it. Keep it in a variable, or load without weak references.</p>
+<pre>db = odxtools.load_pdx_file(path, use_weakrefs=False)</pre>
+<h3>2. KeyError: ODXLINK reference … could not be resolved</h3>
+<p>A file the database points to is missing. Check the file is really inside the zip (<code>unzip -l my.pdx</code>): odxtools loads what’s in the zip, not <code>index.xml</code>’s list. Or load the extra files alongside the PDX. Non-strict mode (<code>odxtools --no-strict</code>, or <code>odxtools.exceptions.strict_mode = False</code>) lets you look around, but expect <code>None</code> where data is missing.</p>
+<pre>db = odxtools.load_files(&quot;my.pdx&quot;, &quot;extra.odx-cs&quot;)</pre>
+<h3>3. EncodeError: No value for required parameter</h3>
+<p>The message has a VALUE parameter you didn’t pass. The error names it; pass it as a keyword, as in <code>ecu.global_negative_responses.too_hot.encode(temperature=42)</code>.</p>
+<h3>4. Two services decode the same bytes</h3>
+<p><code>odxtools decode</code> reports every match: <code>7F 10 22</code> decodes as a refusal of both <code>session_start</code> and <code>session_stop</code>, which share the service ID. In Python, decode answers against their request with <code>decode_response(answer, request)</code>.</p>
+<h3>5. Error: Tool &#x27;browse&#x27; requires &#x27;prompt_toolkit&#x27;</h3>
+<p>The interactive browser needs an extra. Until you install it, <code>odxtools --help</code> lists browse as “Tool unavailable”.</p>
+<pre>pip install &quot;odxtools[browse-tool]&quot;</pre>
+<h3>6. Names in the tables are cut short</h3>
+<p>The tables use your terminal’s width. Widen the window, or set the width for one run.</p>
+<pre>COLUMNS=110 odxtools list somersault.pdx</pre>
+<blockquote>“The ECU never sends the dictionary. Whoever wants to understand the ECU has to bring their own.”</blockquote>
+<h3>Key takeaways</h3>
+<ol><li><strong>Captured bytes are half a conversation.</strong> The ODX database is the other half: it says what every byte means.</li><li><strong>A PDX is files that point into each other.</strong> Strict mode is how you notice a missing piece; non-strict mode hides it.</li><li><strong>odxtools reads and writes the dictionary, but it isn’t the telephone.</strong> Pair it with python-can, can-isotp, udsoncan or doipclient to talk to a real ECU.</li></ol>
+<p>The trip started with three bytes, and they still make the best test of everything after: <code>BA 12 01</code> is three numbers on the wire and a sentence once you carry the dictionary. odxtools reads that dictionary in Python, and prints new editions. I’ve started sending fixes; that story is the next issue.</p>
+<h2>Three questions to check your bearings</h2>
+<p><strong>Q1 A positive response to service 0x22 starts with which byte?</strong></p>
+<p><code>0x62</code>: the service ID plus <code>0x40</code>.</p>
+<p><strong>Q2 The tester sends 10 00 00 and gets 7F 10 78. What happened?</strong></p>
+<p>A negative response for service <code>0x10</code> with code <code>0x78</code>: the ECU got the request and is still working on it. Wait for the real answer.</p>
+<p><strong>Q3 A LINEAR compu method has offset −40 and factor 1. The raw byte is 0x82. What’s the physical value?</strong></p>
+<p>90. <code>0x82</code> is 130, and −40 + 1 × 130 = 90, as in specimen S3.</p>
+<h2>Words from this issue</h2>
+<p><strong>ECU</strong><br>Electronic control unit: a control unit in the car; in UDS, the server that answers the tester.</p>
+<p><strong>Tester</strong><br>The client that asks: a workshop tool, a test bench, a factory station or your laptop.</p>
+<p><strong>odxtools</strong><br>Mercedes-Benz’s Python library: it reads and writes the dictionary and turns bytes into names and back.</p>
+<p><strong>python-can, can-isotp, udsoncan</strong><br>The porters: Python libraries that carry the bytes to the ECU and back. None of them reads ODX.</p>
+<p><strong>CAN bus</strong><br>Controller Area Network: the shared bus the car’s control units send short frames on.</p>
+<p><strong>CAN frame</strong><br>What the bus sends in one go: an ID and up to 8 bytes (64 in CAN FD).</p>
+<p><strong>CAN ID</strong><br>The number at the start of every frame, which identifies it and sets its priority on the bus. The somersault ECU receives on <code>0x7B</code> and sends on <code>0x1C8</code>.</p>
+<p><strong>ISO-TP</strong><br>ISO 15765-2: splits UDS messages into CAN frames and joins them again.</p>
+<p><strong>DoIP</strong><br>Diagnostics over IP, ISO 13400-2: UDS on Ethernet.</p>
+<p><strong>UDS</strong><br>Unified Diagnostic Services, ISO 14229-1: the request and answer protocol between tester and ECU.</p>
+<p><strong>Service</strong><br>One kind of request, with its possible answers.</p>
+<p><strong>SID</strong><br>Service ID: the first byte of a request, which names the UDS service.</p>
+<p><strong>Positive response</strong><br>A yes. It starts with the SID plus <code>0x40</code>, so <code>0xFA</code> answers <code>0xBA</code>.</p>
+<p><strong>Negative response</strong><br>A refusal: <code>0x7F</code>, then the SID it refuses, then an NRC.</p>
+<p><strong>NRC</strong><br>Negative response code, the byte after the SID in a refusal. Code <code>0x78</code> means the request arrived and the answer is still pending.</p>
+<p><strong>Parameter</strong><br>One field of a message at a byte position.</p>
+<p><strong>CODED-CONST</strong><br>A parameter whose value the database fixes, such as a service ID.</p>
+<p><strong>VALUE parameter</strong><br>A parameter whose value the sender supplies, read through a DOP.</p>
+<p><strong>MATCHING-REQUEST-PARAM</strong><br>An answer parameter that must repeat bytes of the request.</p>
+<p><strong>Dictionary</strong><br>This issue’s name for the ODX database.</p>
+<p><strong>ODX</strong><br>Open Diagnostic data eXchange: the XML format for diagnostic databases, standardised as ASAM MCD-2 D and ISO 22901-1.</p>
+<p><strong>PDX</strong><br>Packaged ODX: a zip of ODX files with an <code>index.xml</code> catalogue (ISO 22901-1, clause 9).</p>
+<p><strong>ASAM</strong><br>The automotive standards association that develops ODX and SOVD.</p>
+<p><strong>ODXLINK</strong><br>An ID reference in ODX that can point into another file.</p>
+<p><strong>Diagnostic layer</strong><br>ODX’s name for one tier of a database, such as a protocol layer, a base variant or an ECU variant. Each inherits from the one above.</p>
+<p><strong>Protocol layer</strong><br>The top tier. In the somersault example it holds only bus settings.</p>
+<p><strong>Base variant</strong><br>The tier with what all versions of a control unit share.</p>
+<p><strong>ECU variant</strong><br>One version of a control unit, stored as how it differs from its parent.</p>
+<p><strong>DOP</strong><br>Data object property: how raw bits become a value. It pairs a coded type (say, 8 bits unsigned) with a compu method and, often, a unit.</p>
+<p><strong>Compu method</strong><br>The conversion between raw and physical values. ODX has eight kinds, from IDENTICAL (no change) and LINEAR (offset and factor) to TEXTTABLE (number to text).</p>
+<p><strong>Unit</strong><br>What a physical value is measured in, such as the second.</p>
+<p><strong>Comparam</strong><br>Communication parameter: a bus setting such as bus speed, CAN IDs or timeouts. ODX keeps them as data, in their own files.</p>
+<p><strong>DTC</strong><br>Diagnostic trouble code: a fault the ECU stores; a DTC-DOP gives each code its text.</p>
+<p><strong>Strict mode</strong><br>odxtools’ default: stop on anything it can’t resolve, rather than carry on with gaps.</p>
+<p><strong>candump</strong><br>The Linux can-utils tool that prints CAN frames as text; snoop reads its format.</p>
+<p><strong>SOVD</strong><br>Service-Oriented Vehicle Diagnostics, ASAM SOVD and ISO 17978: diagnostics as a web API.</p>
+<p><strong>MDD</strong><br>The compact database format Eclipse OpenSOVD converts a PDX into.</p>
+<p><strong>DCO</strong><br>Developer Certificate of Origin: the <code>Signed-off-by</code> line that says you may contribute the code.</p>
+<h3>Sources and further reading</h3>
+<p><strong>odxtools</strong><br>The <a href="https://github.com/mercedes-benz/odxtools">repository</a> and its <a href="https://github.com/mercedes-benz/odxtools/blob/main/README.md">README</a>, <a href="https://github.com/mercedes-benz/odxtools/blob/main/CONTRIBUTING.md">CONTRIBUTING</a>, <a href="https://github.com/mercedes-benz/odxtools/tree/main/examples">examples</a>, <a href="https://github.com/mercedes-benz/odxtools/tree/main/odxtools/templates">writer templates</a>, <a href="https://github.com/mercedes-benz/odxtools/blob/main/.github/workflows/tests.yml">CI workflow</a> and <a href="https://github.com/mercedes-benz/odxtools/releases">releases</a>; <a href="https://pypi.org/project/odxtools/">PyPI</a> and <a href="https://pypistats.org/packages/odxtools">download stats</a>.</p>
+<p><strong>Standards</strong><br>The <a href="https://www.din.de/de/mitwirken/normenausschuesse/naautomobil/veroeffentlichungen/wdc-beuth:din21:113768513/toc-1500215/download">table of contents of ISO 22901-1</a> (PDF), the <a href="https://de.wikipedia.org/wiki/ODX">ODX article</a> on German Wikipedia, <a href="https://en.wikipedia.org/wiki/Unified_Diagnostic_Services">UDS</a>, <a href="https://en.wikipedia.org/wiki/ISO_15765-2">ISO 15765-2</a> and <a href="https://en.wikipedia.org/wiki/CAN_bus">CAN bus</a> on Wikipedia.</p>
+<p><strong>SOVD</strong><br>The <a href="https://cdn.standards.iteh.ai/samples/iso/iso-17978-1-2026/cceec024854a4a7698a8cd234e30539a/iso-17978-1-2026.pdf">ISO 17978-1 sample pages</a>, AUTOSAR’s <a href="https://www.autosar.org/fileadmin/standards/R23-11/AP/AUTOSAR_AP_EXP_SOVD.pdf">explanation of SOVD</a>, and Eclipse <a href="https://github.com/eclipse-opensovd/opensovd">OpenSOVD</a> (<a href="https://projects.eclipse.org/projects/automotive.opensovd">project page</a>), its <a href="https://github.com/eclipse-opensovd/odx-converter">odx-converter</a> and <a href="https://github.com/eclipse-opensovd/classic-diagnostic-adapter">classic diagnostic adapter</a> (<a href="https://github.com/eclipse-opensovd/classic-diagnostic-adapter/blob/main/testcontainer/README.md">test ECUs</a>).</p>
+<p><strong>Neighbours</strong><br><a href="https://github.com/pylessard/python-udsoncan">udsoncan</a> (<a href="https://udsoncan.readthedocs.io/en/latest/udsoncan/client.html">client docs</a>, <a href="https://github.com/pylessard/python-udsoncan/issues/84">the ODX request</a>), <a href="https://github.com/pylessard/python-can-isotp">can-isotp</a>, <a href="https://python-can.readthedocs.io/en/stable/">python-can</a>, <a href="https://python-doipclient.readthedocs.io/en/latest/">doipclient</a>, <a href="https://github.com/javahacks/odx-commander">ODX Commander</a>, <a href="https://github.com/mercedes-benz/odex.viewer">odex.viewer</a>.</p>
+<p><strong>Commercial</strong><br>Vector <a href="https://www.vector.com/en/product/odxstudio/">ODXStudio</a> and <a href="https://www.vector.com/en/product/candelastudio/">CANdelaStudio</a>.</p>
+<p><strong>Machine code</strong><br>The <a href="https://www.ece.lsu.edu/ee4720/doc/mips32-r6-2a.pdf">MIPS32 instruction set manual</a> (PDF, revision 6.06: ADDI), and <a href="https://en.wikipedia.org/wiki/MIPS_architecture">MIPS architecture</a>, <a href="https://en.wikipedia.org/wiki/Instruction_set_architecture">instruction set architecture</a>, <a href="https://en.wikipedia.org/wiki/Disassembler">disassembler</a> and <a href="https://en.wikipedia.org/wiki/Debugging_information">debugging information</a> on Wikipedia.</p>
+<p><strong>Sign-off</strong><br>The <a href="https://developercertificate.org/">Developer Certificate of Origin</a>.</p>
+</article>
+</body>
+</html>

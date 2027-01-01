@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Name Was on the Commit. That Proved Nothing.</title>
+<meta name="description" content="A fix was ready to merge when GitHub stopped it: commits must have verified signatures. Here&#x27;s what a commit signature is, whether you get one by default (you don&#x27;t), who needs one, and how to set it up with an SSH key, from the first command to the check that says it worked.">
+<meta name="author" content="Maimul">
+<meta name="robots" content="noindex">
+<meta property="og:type" content="article">
+<meta property="og:title" content="My Name Was on the Commit. That Proved Nothing.">
+<meta property="og:description" content="A fix was ready to merge when GitHub stopped it: commits must have verified signatures. Here&#x27;s what a commit signature is, whether you get one by default (you don&#x27;t), who needs one, and how to set it up with an SSH key, from the first command to the check that says it worked.">
+<meta property="article:published_time" content="2026-12-01">
+<meta property="article:tag" content="git">
+<meta property="article:tag" content="github">
+<meta property="article:tag" content="commit-signing">
+<meta property="article:tag" content="ssh-keys">
+<meta property="article:tag" content="branch-protection">
+<meta property="article:tag" content="rulesets">
+<meta property="article:tag" content="supply-chain">
+<style>body{max-width:700px;margin:2rem auto;padding:0 1rem;font:18px/1.6 Georgia,serif}img{max-width:100%;height:auto}pre{overflow-x:auto;background:#f4f4f4;padding:1rem}</style>
+</head>
+<body>
+<article>
+<h1>My Name Was on the Commit. That Proved Nothing.</h1>
+<p><em>A fix was ready to merge when GitHub stopped it: commits must have verified signatures. Here&#x27;s what a commit signature is, whether you get one by default (you don&#x27;t), who needs one, and how to set it up with an SSH key, from the first command to the check that says it worked.</em></p>
+<figure><img src="https://maimul.github.io/blog/023-git-commit-signing-end-to-end/cover.png" alt="My Name Was on the Commit. That Proved Nothing."></figure>
+<h3>TL;DR</h3>
+<p>The author name and email on a git commit are plain text that anyone can set. A <strong>signature</strong> is extra data in the commit, made with a private key, that proves the holder of that key made the commit and that nothing in it changed since. Nothing on your machine signs by default, and GitHub doesn’t ask for a signature unless a branch has the rule <strong>Require signed commits</strong>. Setting it up with an SSH key takes one key, one upload to GitHub as a signing key, and four lines of git config. Commits made before that stay unsigned until you re-create them.</p>
+<h3>Related to</h3>
+<p>Git · GitHub · Commit signing · SSH keys · Branch protection · Rulesets · Supply chain</p>
+<h3>What you’ll learn</h3>
+<ol><li>What a signed commit is, what it proves and what it doesn’t.</li><li>What is on by default in git and on GitHub, and who turns signing on and why.</li><li>How to sign with an SSH key: the key, the upload, the config, and the checks on your machine and on GitHub.</li><li>How to sign commits that already exist, and how each of GitHub’s three merge buttons treats signatures.</li></ol>
+<h3>Who it’s for</h3>
+<p>Anyone who met “Commits must have verified signatures”, saw a Verified stamp on someone’s commit and wondered how to get one, or is about to turn the rule on for a team.</p>
+<p><strong>Level:</strong> beginner to intermediate. You’ve made commits and pushed a branch to GitHub.</p>
+<hr>
+<p>I had a small fix ready for a production branch. The tests were green, the pull request was open, and the merge box on GitHub had a message I’d never read closely before.</p>
+<p><strong>Notice at the gate</strong><br><strong>Merging is blocked</strong> Commits must have verified signatures.</p>
+<p>My name and email were on the commit. The pull request was mine. GitHub knew who had pushed the branch, because I had logged in to push it. None of that counted.</p>
+<p>The branch had a rule that every commit must carry a signature GitHub can verify, and I had never set up signing on that machine. So the commit said it was from me, and nothing in it proved so.</p>
+<p><strong>What is a verified signature, why would a branch demand one, and how do I put one on a commit that already exists?</strong></p>
+<hr>
+<h3>Explain it simply: A luggage tag and a wax seal</h3>
+<p>The name on a commit is a luggage tag: you write whatever you like on it, and so can anyone else. A signature is a wax seal pressed with a ring only you own. The border officer keeps a picture of your ring, so they can tell your seal from a copy, and a seal breaks if anyone opens the bag after you closed it.</p>
+<h3>Who’s at the border</h3>
+<ul><li><strong><strong>The luggage tag: author and committer</strong></strong> (anyone can write it): Two lines of text in every commit. Git copies them from <code>user.name</code> and <code>user.email</code>, two settings you type yourself.</li><li><strong><strong>The ring: your private key</strong></strong> (never leaves): Stays on your machine. Git uses it to make the signature and never sends it anywhere.</li><li><strong><strong>The seal: the signature</strong></strong> (travels with the commit): A block of text stored inside the commit. It only checks out against the matching public key, and only while the commit is unchanged.</li><li><strong><strong>The officer: GitHub</strong></strong> (Verified or Unverified): Holds the public keys people registered as signing keys and the emails they verified. Compares, then stamps.</li><li><strong><strong>The gate: Require signed commits</strong></strong> (opt-in): A rule someone turns on for a branch. Off unless they do.</li></ul>
+<h3>By the numbers</h3>
+<ul><li>0 commits git signs until you tell it to</li><li>2.34 the git version that added signing with an SSH key</li><li>4 lines of git config that turn signing on for commits and tags</li><li>1 character I added to a signed commit’s message, enough to break its signature</li></ul>
+<h3>Correction</h3>
+<p>My first plan was to press <strong>Squash and merge</strong>. GitHub writes the squash commit itself and signs it, so I expected the unsigned commit on my branch not to matter. GitHub’s documentation says otherwise: when it decides whether a pull request can merge, it also checks the commits on the head branch, the branch the pull request comes from, so unsigned commits there can block a squash merge even though the final commit would be signed. The documented ways through are to sign the commits on the branch, or to ask someone with permission to bypass the rule.</p>
+<p><strong>Updated December 2026:</strong> an earlier version said that once the passphrase is stored, every commit is signed without asking; that holds only while the key is loaded in the agent. It also said <code>tag.gpgsign</code> signs annotated tags (it signs every tag), and that signing never changes a commit’s content (the signature is part of it; the files stay the same).</p>
+<hr>
+<h2>Why a name on a commit proves nothing</h2>
+<p>A git <strong>commit</strong> is a small text record: which snapshot of the files it points to (<code>tree</code>), which commit came before (<code>parent</code>), an <code>author</code> line, a <code>committer</code> line, and the message. The author wrote the change. The committer put it into the repository. Most of the time they are the same person.</p>
+<p>Both lines come from <code>user.name</code> and <code>user.email</code> in your git settings, and git never checks them against anything. I tried it in an empty scratch repository, without logging in to anything. <code>-c</code> sets a git setting for this one command, and <code>--allow-empty</code> lets a commit carry no file changes. In the last line, <code>%an</code> and <code>%ae</code> print the author’s name and email:</p>
+<p><strong>any scratch repository:</strong> Commit as somebody else</p>
+<pre>git -c user.name=&quot;Ada Lovelace&quot; \
+    -c user.email=&quot;ada@example.com&quot; \
+    commit --allow-empty -m &quot;Add notes&quot;
+git log -1 --format=&#x27;%an &lt;%ae&gt;&#x27;</pre>
+<h3>what git printed</h3>
+<pre>Ada Lovelace &lt;ada@example.com&gt;</pre>
+<p>Git accepted it without a question. GitHub’s own documentation says it plainly: git lets you set the author of your changes and the identity of the committer, which makes it hard for other people to be confident a commit was really made by you.</p>
+<p>That is the problem signing solves. It adds one more field to the record, and that field can’t be typed by hand.</p>
+<figure><img src="https://maimul.github.io/blog/023-git-commit-signing-end-to-end/medium/fig-1.png" alt="Two commit records side by side. The unsigned one has five parts: tree, parent, author, committer and the message. Its author and committer lines are plain text that anyone can set, and git reports its signature status as N, no signature. The signed one has the same five parts plus a gpgsig field holding an SSH signature. The signature covers every other line, so changing any of them breaks it, and git reports its status as G, good."></figure>
+<p><em><strong>A signature is one more field in the commit, not a setting on GitHub.</strong> The field is called <code>gpgsig</code> after GPG, the OpenPGP tool git signed with first, even when an SSH key made it. Maya is the example identity I signed as in my scratch repository. The signature is computed over the rest of the record, so it travels with the commit and stops matching if any other line changes.</em></p>
+<h2>What a signature proves, and what it doesn’t</h2>
+<p>Signing uses a <strong>key pair</strong>: a private key that stays on your machine and a public key you can hand to anyone. Git feeds the commit record to the private key and stores the result in the commit. Anyone with the public key can check two things: this exact record was signed, and the private key that matches did it.</p>
+<p>I tested the first of those in my scratch repository. I copied a signed commit’s record with one character added to the message and the signature left as it was, stored the copy as a new commit, and asked git about it. Git sums up a commit’s signature in one <strong>status letter</strong>, which <code>git log --format=&#x27;%G?&#x27;</code> prints: <code>G</code> good, <code>B</code> bad, <code>N</code> none. The original showed <code>G</code>, the copy <code>B</code>, and <code>git verify-commit</code> said: “Signature verification failed: incorrect signature”.</p>
+<p>GitHub runs the same check when you push, against the keys people have registered for signing. It then adds one of its own: the <strong>committer</strong> email on the commit must be an address verified on a GitHub account. The result is a small badge beside the commit. GitHub calls it the verification status; I’ll call it the stamp. A good signature with an email GitHub can’t tie to a verified account gets the stamp <strong>Unverified</strong>.</p>
+<p>Two limits belong here. First, the signature vouches for the committer’s key, not for the author line. In my scratch repository my git identity was Maya, a second example identity, and the signing key was hers. I amended Ada’s commit with <code>-S</code>: Ada stayed the author, Maya became the committer, and git reported <code>G</code>. Second, a signature says a key was used. It doesn’t say a person read the change. More on that under <a href="https://maimul.github.io/blog/023-git-commit-signing-end-to-end/#field">the field guide</a>.</p>
+<blockquote>“The name on a commit is a claim. The signature is the only part of it somebody else can check.”</blockquote>
+<figure><img src="https://maimul.github.io/blog/023-git-commit-signing-end-to-end/medium/fig-2.png" alt="On my machine, git commit hands the commit record to my private signing key, which produces a signature stored inside the commit. The private key never leaves the machine. git push sends the commit, signature included, to GitHub. GitHub asks two questions: does the signature match a public key registered as a signing key, and is the committer email verified on a GitHub account. Two yes answers give the Verified stamp. A signature that fails either question gives Unverified. A commit with no signature gets no stamp at all."></figure>
+<p><em><strong>The private key signs at home; GitHub only ever sees the public half.</strong> The stamp needs two yes answers: the signature matches a key registered as a signing key, and the committer email is verified on a GitHub account.</em></p>
+<h2>Is any of this on by default?</h2>
+<p>No. Three things have to be switched on by somebody: signing in git on your machine, a signing key on your GitHub account, and the rule on the branch. Out of the box all three are off.</p>
+<p><strong>Git doesn’t sign.</strong> The setting <code>commit.gpgsign</code> is unset on a fresh install, so <code>git commit</code> writes no signature unless you pass <code>-S</code> or change the setting. I checked a clean configuration on my machine: unset.</p>
+<p><strong>Your account has no signing key.</strong> GitHub can only verify a signature against a key you registered for signing, and a new account has none. Nothing complains: an unsigned commit is a normal commit, GitHub shows it with no stamp at all, and pushes and merges work as always.</p>
+<p><strong>The gate is opt-in.</strong> <strong>Require signed commits</strong> is a rule a repository admin adds to a branch, through branch protection or a ruleset, GitHub’s two ways of attaching rules to a branch. Both are in the repository’s Settings: Branches for branch protection, Rulesets for a ruleset. That is what stopped my merge. With it on, GitHub’s documentation says, contributors and bots can only push commits that have been signed and verified to that branch.</p>
+<p>One thing is signed without you doing anything: commits GitHub itself creates. When you edit a file in the web interface, GitHub signs the commit with its own key and marks it Verified.</p>
+<p><em>Stamp on GitHub (default)</em></p>
+<h3>Verified</h3>
+<p>What it means: Signed, and GitHub checked the signature successfully.</p>
+<p>When you see it: Your signed commits, and commits GitHub made in the web interface.</p>
+<h3>Unverified</h3>
+<p>What it means: Signed, but the signature could not be verified.</p>
+<p>When you see it: The key isn’t registered as a signing key, or the committer email isn’t verified on the account.</p>
+<h3>no stamp</h3>
+<p>What it means: The commit is not signed.</p>
+<p>When you see it: Every commit you make, until you set signing up.</p>
+<p>There is a fourth switch, also off by default: <strong>vigilant mode</strong>, in your GitHub account settings. With it on, every commit attributed to you gets a stamp, so an unsigned commit carrying your name shows as Unverified, not blank. It turns “no stamp” into a warning for anyone reading the history.</p>
+<h2>When signing is worth turning on</h2>
+<h3>A branch that deploys</h3>
+<p>If a merge to one branch ships to production, the rule <strong>Require signed commits</strong> means a commit pushed or merged there has to carry a signature GitHub could verify: made by a registered signing key, or by GitHub itself. A commit with only a typed name on it is refused.</p>
+<h3>Releases and tags</h3>
+<p>A signed tag lets someone who downloads version 2.1 check that the maintainer’s key made that tag. <code>tag.gpgsign</code> signs every tag you create, not only annotated ones, the kind <code>git tag -m</code> makes: with it on, even a plain <code>git tag v2.1</code> becomes a signed annotated tag. <code>git verify-tag</code> checks one. I tested a signed <code>git tag -m</code> tag and <code>git verify-tag</code>.</p>
+<h3>Open source maintainers</h3>
+<p>Anyone can make a commit that carries your name and email. A Verified stamp on your real commits, with vigilant mode on, makes the forged ones stand out as Unverified.</p>
+<h3>Teams that must show who changed what</h3>
+<p>When a history is used as a record, a name typed into a setting is weak evidence. A signature ties each commit to a key somebody was issued. GitHub’s documentation notes that larger organisations often use S/MIME, signing with certificates the organisation issues, which this post doesn’t cover.</p>
+<h3>Bots and automation</h3>
+<p>A branch that requires signatures requires them from automation too. GitHub signs commits a GitHub App makes through its API when the request carries no custom author, committer or signature information. A script that runs plain <code>git commit</code> on a server needs its own signing key.</p>
+<h3>When you can skip it</h3>
+<p>A private scratch repository that only you push to gains little. Nothing breaks if you never sign there, and you can turn signing on later without touching old commits.</p>
+<h2>From the blocked merge to a signed commit</h2>
+<p><strong>The gate · incident:</strong> The merge box said merging was blocked: commits must have verified signatures. GitHub’s API agreed about my commit. Its verification record read <code>verified: false</code>, <code>reason: unsigned</code>.</p>
+<p><strong>Lesson:</strong> The rule checks the commits, not who is logged in.</p>
+<p><strong>Squash · dead end:</strong> I planned to squash and merge, since GitHub signs the squash commit. I didn’t press it. The documentation says unsigned commits on the head branch can still block it (see the Correction).</p>
+<p><strong>Lesson:</strong> Read the rule’s own page before you lean on a merge button.</p>
+<p><strong>The key · decision:</strong> I already had an SSH key on the machine, and GitHub allows the same key for login and signing. I made a separate key just for signing and gave it a passphrase.</p>
+<p><strong>Lesson:</strong> A signing key is an identity. Give it its own file and a passphrase.</p>
+<p><strong>Config · progress:</strong> I uploaded the public half to GitHub as a <strong>signing key</strong>, and added four lines of git config. New commits were signed from then on.</p>
+<p><strong>Old commit · incident:</strong> The commit on my pull request was still unsigned. Turning signing on doesn’t reach back: a signature is part of a commit, and that commit had been written without one.</p>
+<p><strong>Lesson:</strong> Signing isn’t retroactive. An unsigned commit stays unsigned until it is re-created.</p>
+<p><strong>Re-create · progress:</strong> <code>git commit --amend --no-edit -S</code> wrote the commit again with a signature: <code>--amend</code> rewrites the last commit, <code>--no-edit</code> keeps its message, <code>-S</code> signs it. Its hash, the ID git computes from a commit’s content, changed. Its tree, the snapshot of the files, was identical, and so was its parent.</p>
+<p><strong>Lesson:</strong> Signing an existing commit changes its hash, never its files.</p>
+<p><strong>Local check · the clue:</strong> In my scratch repository, <code>git log --show-signature</code> answered with an error: “gpg.ssh.allowedSignersFile needs to be configured and exist for ssh signature verification”, and the status letter stayed <code>N</code> although the commit was signed. Git can sign with one key file but needs a list of trusted keys before it will verify.</p>
+<p><strong>Lesson:</strong> For SSH signatures, N can mean “I have no list to check against”.</p>
+<p><strong>Good locally · progress:</strong> With a one-line allowed signers file, the status letter turned <code>G</code> and the same command printed “Good &quot;git&quot; signature for maya@example.com with ED25519 key”. The “git” in it is the namespace, a label git signs under, so a signature made for git can’t be passed off as one made for something else, such as a signed file.</p>
+<p><strong>The gate opens · fixed:</strong> Because the hash had changed, I force-pushed the branch to replace the old commit. GitHub’s API then answered <code>verified: true</code>, <code>reason: valid</code>, the merge box stopped complaining, and the fix was merged with an ordinary merge commit.</p>
+<p><strong>Lesson:</strong> The gate reads the commit on GitHub, so the local letter is a rehearsal and the API answer is the result.</p>
+<h2>Eight steps from no signature to a Verified commit</h2>
+<p>I use an SSH key because GitHub’s documentation calls SSH signatures the simplest to generate; GPG keys and S/MIME certificates work too. The commands are for macOS or Linux. Replace <code>OWNER/REPO</code>, <code>my-branch</code> and <code>you@example.com</code> with your own, and <code>main</code> with the branch your pull request merges into. The graphic Two commits, one seal, above, shows the before and the after.</p>
+<h3>1. Check your versions</h3>
+<p>SSH signing arrived in git 2.34. Git does the signing through <code>ssh-keygen</code>, OpenSSH’s key tool, and the same release notes warn that the one in OpenSSH 8.7 is broken for this and say to update to 8.8. So: git 2.34 or later, OpenSSH 8.8 or later. I ran git 2.54 with OpenSSH 10.5.</p>
+<p><strong>your machine:</strong> git 2.34 or later, OpenSSH 8.8 or later</p>
+<pre>git --version
+ssh -V</pre>
+<h3>2. Make a key just for signing</h3>
+<p>This writes the private key to <code>~/.ssh/id_ed25519_signing</code> and the public key beside it with <code>.pub</code> on the end: <code>-t</code> picks the key type, <code>-C</code> adds a comment to the public key, and <code>-f</code> names the file. Give it a passphrase when asked. The second command loads the key into <code>ssh-agent</code>, the program that holds unlocked keys, so git can sign without asking while the key stays loaded. If the agent is empty, git asks for the passphrase, and a tool with no terminal to ask in just waits. <code>ssh-add -l</code> lists the keys the agent holds. On macOS, <code>--apple-use-keychain</code> also stores the passphrase in the Keychain; on Linux, use plain <code>ssh-add</code>.</p>
+<p><strong>your machine (macOS):</strong> Create the key and load it</p>
+<pre>ssh-keygen -t ed25519 -C &quot;git signing&quot; \
+  -f ~/.ssh/id_ed25519_signing
+ssh-add --apple-use-keychain ~/.ssh/id_ed25519_signing</pre>
+<h3>3. Register the public key as a signing key</h3>
+<p>On GitHub: Settings, then SSH and GPG keys, then New SSH key. Set <strong>Key type</strong> to <strong>Signing Key</strong> and paste the contents of the <code>.pub</code> file. An SSH key you already use to log in doesn’t count until it is added again with this type: authentication and signing are separate lists.</p>
+<p><code>gh</code>, GitHub’s command-line tool, can do the same. Its <code>--type</code> defaults to <code>authentication</code>, so say <code>signing</code>. It also needs a scope for signing keys that your <code>gh</code> login may not have; if the upload fails, <code>gh auth refresh -s admin:ssh_signing_key</code> adds it.</p>
+<p><strong>your machine:</strong> Or upload it with gh</p>
+<pre>gh ssh-key add ~/.ssh/id_ed25519_signing.pub \
+  --type signing --title &quot;laptop signing key&quot;</pre>
+<h3>4. Check the email git will write</h3>
+<p>GitHub ties a signature to you through the committer email. Print the one git uses in this repository and make sure it is listed, and verified, under Settings, then Emails. Repositories can override the global value, so check inside the repository you’ll push from.</p>
+<p><strong>in the repository:</strong> The email on your next commit</p>
+<pre>git config user.email</pre>
+<h3>5. Tell git to sign</h3>
+<p>These are git’s own settings. <code>gpg.format ssh</code> picks SSH signatures over GPG, the default. <code>user.signingkey</code> points at the <strong>public</strong> key file; git finds the private half in the agent, or in the private key file beside it. <code>commit.gpgsign</code> and <code>tag.gpgsign</code> sign every commit and tag from now on. Without them you’d pass <code>-S</code> to each <code>git commit</code>.</p>
+<p><strong>your machine:</strong> Sign every commit and tag</p>
+<pre>git config --global gpg.format ssh
+git config --global user.signingkey \
+  ~/.ssh/id_ed25519_signing.pub
+git config --global commit.gpgsign true
+git config --global tag.gpgsign true</pre>
+<h3>6. Let git verify on your own machine</h3>
+<p>Git won’t verify an SSH signature until it has an <strong>allowed signers</strong> file: one line per trusted key, an email first, then the public key. Write yours, point git at it, make a test commit and ask for its status letter. Do this in a scratch repository, so the test commit doesn’t end up on a real branch. <code>awk</code> keeps the key type and the key from the <code>.pub</code> file and leaves out the comment after them, as I did in my test. <code>%G?</code> is git’s placeholder for the status letter and <code>%h</code> the short hash.</p>
+<p><strong>any scratch repository:</strong> Trust your own key, then check</p>
+<pre>key=$(awk &#x27;{print $1, $2}&#x27; ~/.ssh/id_ed25519_signing.pub)
+echo &quot;you@example.com $key&quot; &gt; ~/.ssh/allowed_signers
+git config --global gpg.ssh.allowedSignersFile \
+  ~/.ssh/allowed_signers
+git commit --allow-empty -m &quot;Test signing&quot;
+git log -1 --format=&#x27;%G? %h %s&#x27;</pre>
+<p><em>Letter</em></p>
+<h3>G</h3>
+<p>Git’s meaning: Good signature.</p>
+<p>What I did to see it: Signed with a key listed in the allowed signers file.</p>
+<h3>U</h3>
+<p>Git’s meaning: Good signature, unknown validity.</p>
+<p>What I did to see it: Signed with a second key that wasn’t in the file. Git added: “No principal matched.”</p>
+<h3>B</h3>
+<p>Git’s meaning: Bad signature.</p>
+<p>What I did to see it: Added one character to a signed commit’s message.</p>
+<h3>N</h3>
+<p>Git’s meaning: No signature.</p>
+<p>What I did to see it: An unsigned commit, or a signed one before the file existed.</p>
+<h3>7. Sign the commits you already made</h3>
+<p>For one commit at the tip of a branch, amend it. For several, replay the branch on its base and amend each commit as it lands; <code>--exec</code> runs a command after every replayed commit, and <code>--allow-empty</code> keeps the rebase from stopping at a commit that changes no files. I tested both in a scratch repository: three unsigned commits went from <code>N</code> to <code>G</code>.</p>
+<p>Both rewrite history, so the hashes change and the branch on GitHub needs a force-push. <code>--force-with-lease</code> is the safer kind: it refuses if the remote branch has moved since you last fetched it. Do this on your own pull request branch, never on a shared one without telling the others.</p>
+<p><strong>on the branch:</strong> One commit</p>
+<pre>git commit --amend --no-edit -S</pre>
+<p><strong>on the branch:</strong> Every commit since main</p>
+<pre>git rebase --exec \
+  &#x27;git commit --amend --no-edit -S --allow-empty&#x27; main</pre>
+<p><strong>on the branch:</strong> Replace the branch on GitHub</p>
+<pre>git push --force-with-lease origin my-branch</pre>
+<h3>8. Check the stamp on GitHub</h3>
+<p>Open the commit on GitHub and look for the Verified stamp beside it, or ask the API. <code>COMMIT</code> is the full hash from <code>git rev-parse HEAD</code>, and <code>--jq</code> picks two fields out of GitHub’s answer. A good result is <code>verified: true</code> with <code>reason: valid</code>. Any other <code>reason</code> names what failed; the checklist below lists the ones you’re likely to meet.</p>
+<p><strong>anywhere with gh:</strong> What GitHub made of the signature</p>
+<pre>gh api repos/OWNER/REPO/commits/COMMIT \
+  --jq &#x27;.commit.verification | {verified, reason}&#x27;</pre>
+<h2>What each merge button does with signatures</h2>
+<p>A pull request offers up to three ways in, and they differ in who writes the commits that land on the branch. That decides who can sign them.</p>
+<p><strong>Create a merge commit</strong> keeps your commits as they are and adds one merge commit that GitHub writes and signs. Your commits arrive on the branch unchanged, so each one needs its own verified signature.</p>
+<p><strong>Squash and merge</strong> lands one new commit that GitHub writes and signs. The unsigned commits on your branch can still block it, as the Correction explains.</p>
+<p><strong>Rebase and merge</strong> re-creates each of your commits on top of the branch. GitHub’s documentation says those commits are added without signature verification: GitHub didn’t truly create them, so it can’t sign them as itself, and it doesn’t hold your private key, so it can’t sign them as you. The documented workaround is to rebase and merge on your own machine, where your key is, and push the result to the base branch. If that branch also requires pull requests, the push needs someone with permission to bypass that rule.</p>
+<figure><img src="https://maimul.github.io/blog/023-git-commit-signing-end-to-end/medium/fig-3.png" alt="Three merge methods approaching a branch that requires signed commits. Create a merge commit: your commits land unchanged, so each needs your verified signature, and GitHub writes the merge commit. Squash and merge: one new commit written by GitHub lands, but unsigned commits on the head branch can still block the merge. Rebase and merge: GitHub re-creates your commits, and its documentation says they are added without signature verification, so signing your branch does not open this lane; the documented workaround is to rebase and merge on your own machine and push."></figure>
+<p><em><strong>Signing the commits on your branch opens the merge-commit lane and the squash lane.</strong> Rebase and merge stays the odd one out: GitHub re-creates your commits and can’t sign them. The only signature GitHub can add is its own, on commits it writes itself. It never has your private key.</em></p>
+<p>The name on my commit hadn’t changed by the end. It was the same luggage tag as before. What changed is that the bag now had a seal, and the officer at the gate had a picture of my ring to hold it against.</p>
+<h2>Stopped at the gate: check these in order</h2>
+<h3>1. “Commits must have verified signatures”</h3>
+<p>The branch requires signed commits and at least one commit on your pull request isn’t verified. List them with their status letters, then sign the ones marked <code>N</code> (Method step 7, Sign the commits you already made). If every commit shows <code>N</code>, including ones you know are signed, do Method step 6, Let git verify on your own machine, first.</p>
+<pre>git log --format=&#x27;%G? %h %s&#x27; main..HEAD</pre>
+<h3>2. The commit is signed but GitHub says Unverified</h3>
+<p>Ask the API for the <code>reason</code> (Method step 8, Check the stamp on GitHub). <code>unknown_key</code>: the key isn’t registered with any account; for an SSH key, check it was added with the key type Signing Key. <code>unverified_email</code>: the committer email belongs to an account but isn’t verified there. <code>no_user</code>: no account has that committer email.</p>
+<h3>3. The API reason is unsigned after you turned signing on</h3>
+<p>The commit was made before the setting. Re-create it with <code>-S</code>, and force-push the branch.</p>
+<pre>git commit --amend --no-edit -S</pre>
+<h3>4. Git says the allowed signers file “needs to be configured”</h3>
+<p>Signing worked; verifying on your machine has no list of trusted keys yet. Create the file and set <code>gpg.ssh.allowedSignersFile</code> (Method step 6, Let git verify on your own machine).</p>
+<h3>5. The letter is U, with “No principal matched”</h3>
+<p>The signature is good, but no line in your allowed signers file holds the key that made it. A principal is the email at the start of each line. Add a line for it if you trust it.</p>
+<h3>6. The letter is B</h3>
+<p>The commit changed after it was signed. Don’t trust it. Fetch the commit again from its source.</p>
+<h3>7. You need one commit unsigned, or one signed</h3>
+<p>Both are flags of <code>git commit</code> that override the setting once.</p>
+<pre>git commit --no-gpg-sign -m &quot;...&quot;
+git commit -S -m &quot;...&quot;</pre>
+<h3>8. Squash and merge is blocked too</h3>
+<p>Unsigned commits on the head branch can block it. Sign them, or ask someone with permission to bypass the branch’s rules.</p>
+<h3>Key takeaways</h3>
+<ol><li><strong>A name is a claim; a signature is a check.</strong> Git never verifies the author and committer lines. Only a signature gives someone else a way to test who made a commit.</li><li><strong>Nothing you make is signed by default.</strong> Signing in git, a signing key on your GitHub account and the branch rule are each switched on by somebody, and the rule only passes commits GitHub can verify.</li><li><strong>A signature is part of the commit.</strong> Turning signing on never reaches old commits. To sign one you re-create it, and its hash changes.</li></ol>
+<h2>Where the seal means less than you think</h2>
+<h3>A key in the agent signs for everything</h3>
+<p>While the key is loaded in the agent and signing is on globally, every commit made on that machine is signed as you, including commits made by scripts and tools you run. The stamp proves your key was used. It doesn’t prove you read the diff. The agent is what signs without asking, not the stored passphrase: when I loaded a key with plain <code>ssh-add</code>, storing nothing, commits were still signed with no prompt. If you want to approve each signature, keep the key out of the agent, and git asks for the passphrase every time.</p>
+<h3>The author can still be anyone</h3>
+<p>GitHub checks the signature and the committer email, which must be verified on a GitHub account. The author line is still free text. When the author is someone else who has vigilant mode on, a commit you signed shows as <strong>Partially verified</strong>. GitHub’s documentation says that if you have vigilant mode on, branches that require signed commits still let it through.</p>
+<h3>A lost key</h3>
+<p>Remove the public key from your GitHub account and make a new one. GitHub keeps a record of each verification, so commits it already verified stay Verified in that repository and its forks even after a key is rotated or revoked.</p>
+<h3>Another code host, another list</h3>
+<p>The signature is in the commit, so it goes wherever the commit goes. Whether it shows as verified there depends on that service knowing your public key. On your own machine, the allowed signers file plays that part.</p>
+<h2>Questions from the queue</h2>
+<p><strong>Q1 You turn on commit.gpgsign, push the same branch again, and the merge is still blocked. Why?</strong></p>
+<p>The commits on the branch were written before the setting, and a signature is part of a commit. Re-create them with <code>-S</code> (amend or rebase), then force-push.</p>
+<p><strong>Q2 Your SSH key already logs you in to GitHub. You sign a commit with it and GitHub says Unverified. What’s missing?</strong></p>
+<p>The key has to be added a second time with the key type Signing Key. Authentication keys and signing keys are separate lists. If the key is there, check that the committer email is verified on your account.</p>
+<p><strong>Q3 A commit shows author Ada, and git prints G for it against your allowed signers file, which lists only your key. Who signed it?</strong></p>
+<p>You did. The signature belongs to whoever committed, and it doesn’t check the author line. Ada’s name is still only a luggage tag.</p>
+<h2>Words from this issue</h2>
+<p><strong>commit</strong><br>Git’s record of one change: a tree, a parent, an author, a committer and a message.</p>
+<p><strong>author, committer</strong><br>Who wrote the change and who added it to the repository. Both are free text from <code>user.name</code> and <code>user.email</code>.</p>
+<p><strong>signature</strong><br>Data in the commit’s <code>gpgsig</code> field, made with a private key over the rest of the commit.</p>
+<p><strong>key pair</strong><br>A private key that signs and a public key that checks. Only the public one is shared.</p>
+<p><strong>signing key</strong><br>A key pair you keep for signing. The private half stays on your machine; the public half is added on GitHub with the key type Signing Key, separate from authentication keys.</p>
+<p><strong>ssh-agent</strong><br>The program that holds unlocked SSH keys so tools can use them without a passphrase prompt.</p>
+<p><strong>allowed signers file</strong><br>Git’s list of trusted SSH keys for verifying on your own machine: an email, then a public key, per line.</p>
+<p><strong>%G?, status letter</strong><br>Git’s format placeholder for signature status; this issue calls its one-letter answer the status letter. The four letters you’ll meet: G good, B bad, U good with unknown validity, N none.</p>
+<p><strong>Verified, Unverified</strong><br>GitHub’s verification status, the badge beside a commit that this issue calls the stamp, for a signature it could, or could not, verify. Unsigned commits get none by default.</p>
+<p><strong>Partially verified</strong><br>GitHub’s stamp for a signed, verified commit whose author is someone else who has vigilant mode on. If you have vigilant mode on, branches that require signed commits let it through.</p>
+<p><strong>GPG</strong><br>GNU Privacy Guard, a tool for OpenPGP, the open standard for signing and encryption. Git signed with it before it could use SSH keys. Still git’s default format.</p>
+<p><strong>hash</strong><br>The ID git computes from a commit’s content. Change anything in the commit and the hash changes.</p>
+<p><strong>head branch, base branch</strong><br>The branch a pull request comes from, and the branch it merges into.</p>
+<p><strong>vigilant mode</strong><br>A GitHub account setting that gives every commit attributed to you a status, so unsigned ones show as Unverified.</p>
+<p><strong>Require signed commits</strong><br>A branch protection or ruleset rule: only signed and verified commits may be pushed to the branch.</p>
+<p><strong>force-with-lease</strong><br>A <code>git push</code> option that overwrites a remote branch only if it hasn’t moved since you last fetched.</p>
+<h3>Sources and further reading</h3>
+<p><strong>What GitHub verifies</strong><br><a href="https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification">About commit signature verification</a>: the statuses, SSH signing, GitHub’s own signature on web commits, bots, rebase and merge.</p>
+<p><strong>The rule</strong><br><a href="https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches">Protected branches</a> (Require signed commits, and why a squash merge can be blocked) and <a href="https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets">rules for rulesets</a>.</p>
+<p><strong>Setting it up</strong><br><a href="https://docs.github.com/en/authentication/managing-commit-signature-verification/telling-git-about-your-signing-key">Telling git about your signing key</a>, <a href="https://docs.github.com/en/authentication/connecting-to-github-with-ssh/adding-a-new-ssh-key-to-your-github-account">adding an SSH key</a> (key type), <a href="https://docs.github.com/en/authentication/connecting-to-github-with-ssh/generating-a-new-ssh-key-and-adding-it-to-the-ssh-agent">generating a key and the agent</a>, <a href="https://cli.github.com/manual/gh_ssh-key_add">gh ssh-key add</a>.</p>
+<p><strong>Checking</strong><br><a href="https://docs.github.com/en/rest/commits/commits">The verification object and its reasons</a>, <a href="https://docs.github.com/en/authentication/managing-commit-signature-verification/displaying-verification-statuses-for-all-of-your-commits">vigilant mode</a>, <a href="https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-tags">signing tags</a>.</p>
+<p><strong>Git’s side</strong><br><a href="https://git-scm.com/docs/git-config">git-config</a> (<code>commit.gpgSign</code>, <code>gpg.format</code>, <code>gpg.ssh.allowedSignersFile</code>), <a href="https://git-scm.com/docs/pretty-formats">pretty formats</a> (<code>%G?</code>), <a href="https://git-scm.com/docs/git-verify-commit">git verify-commit</a>, <a href="https://git-scm.com/docs/git-push">git push</a> (<code>--force-with-lease</code>).</p>
+<p><strong>SSH signing in git</strong><br><a href="https://github.com/git/git/blob/master/Documentation/RelNotes/2.34.0.adoc">Git 2.34 release notes</a> and <a href="https://man.openbsd.org/ssh-keygen">ssh-keygen</a> (allowed signers).</p>
+<p><strong>About this edition</strong><br>Ada and Maya are example identities from a scratch repository. <code>OWNER/REPO</code>, <code>my-branch</code> and <code>you@example.com</code> are placeholders.</p>
+</article>
+</body>
+</html>

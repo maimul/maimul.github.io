@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Every Test Passed. Production Returned 500.</title>
+<meta name="description" content="My test suite was green, my smoke test was green, and a photo upload in a FastAPI app I work on had never worked. Here&#x27;s the Python behaviour that hid it, the test that now catches it, and why fixing the bug still didn&#x27;t fix the feature.">
+<meta name="author" content="Maimul">
+<meta name="robots" content="noindex">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Every Test Passed. Production Returned 500.">
+<meta property="og:description" content="My test suite was green, my smoke test was green, and a photo upload in a FastAPI app I work on had never worked. Here&#x27;s the Python behaviour that hid it, the test that now catches it, and why fixing the bug still didn&#x27;t fix the feature.">
+<meta property="article:published_time" content="2026-10-21">
+<meta property="article:tag" content="python">
+<meta property="article:tag" content="imports">
+<meta property="article:tag" content="fastapi">
+<meta property="article:tag" content="testing">
+<meta property="article:tag" content="ci">
+<meta property="article:tag" content="kubernetes">
+<meta property="article:tag" content="sqlalchemy">
+<style>body{max-width:700px;margin:2rem auto;padding:0 1rem;font:18px/1.6 Georgia,serif}img{max-width:100%;height:auto}pre{overflow-x:auto;background:#f4f4f4;padding:1rem}</style>
+</head>
+<body>
+<article>
+<h1>Every Test Passed. Production Returned 500.</h1>
+<p><em>My test suite was green, my smoke test was green, and a photo upload in a FastAPI app I work on had never worked. Here&#x27;s the Python behaviour that hid it, the test that now catches it, and why fixing the bug still didn&#x27;t fix the feature.</em></p>
+<figure><img src="https://maimul.github.io/blog/003-every-test-passed-production-500/cover.png" alt="Every Test Passed. Production Returned 500."></figure>
+<h3>TL;DR</h3>
+<p>A photo upload endpoint in a FastAPI app I work on imported <code>aiofiles</code> inside the request handler, and <code>aiofiles</code> was never installed. Python runs an import inside a function only when that line is reached, so the app booted, <code>/health</code> passed and every test stayed green, while every upload would have answered 500. A test that parses every file with Python’s <code>ast</code> module, without running it, and checks every import, function bodies included, now catches it. Fixing it didn’t fix the feature: three more defects sat behind it, in the deployment and in how the response was built.</p>
+<h3>Related to</h3>
+<p>Python imports · FastAPI · pytest · CI / CD · Docker &amp; Kubernetes · SQLAlchemy async · Production reliability</p>
+<h3>What you’ll learn</h3>
+<ol><li>Why Python checks an import inside a function only when that line runs, and a ten-line experiment that proves it.</li><li>A short pytest test that parses every file with Python’s <code>ast</code> module, without running it, and checks every import, function bodies included, and names the file that broke.</li><li>How to check the image you ship, not just the virtualenv you test in.</li><li>Why one fix didn’t make the feature work: three more defects no unit test could see, and the check for each.</li></ol>
+<h3>Who it’s for</h3>
+<p>Python developers shipping FastAPI, Django, Flask or worker code in containers, whose CI is green while a route fails in production.</p>
+<p><strong>Level:</strong> intermediate.</p>
+<hr>
+<p>One night in September my whole test suite passed. Within the hour I merged a fix titled “photo upload has never worked”.</p>
+<p>The app is a FastAPI service I work on, and one of its endpoints takes a photo upload. The handler for that upload imported a package called <code>aiofiles</code>. Nothing had ever installed it. One command against the running deployment proved it: <code>kubectl exec deploy/&lt;app&gt; -- python -c &quot;import aiofiles&quot;</code> answered <code>ModuleNotFoundError: No module named &#x27;aiofiles&#x27;</code>.</p>
+<p>The app booted clean. The deploy’s smoke test, a request to <code>/health</code>, passed. I didn’t find it with a test at all: it turned up during an audit of dependency versions, which was luck, not process. And when the fix reached production the next afternoon, the upload would still have returned 500.</p>
+<p><strong>So how does a route fail on every call while every check stays green?</strong></p>
+<hr>
+<h3>Explain it simply: A recipe with a surprise ingredient</h3>
+<p>A cook checks the pantry before the kitchen opens. But one recipe says, halfway down, “now add saffron”. The kitchen opens on time, every inspection passes, and nobody notices there’s no saffron until the first customer orders that dish. Imports at the top of a Python file are the pantry check. An import inside a function is the saffron.</p>
+<h3>Myths on trial</h3>
+<ul><li><strong><strong>“If the app boots, its imports are fine.”</strong></strong> (busted): Only the imports at the top of a file run at startup.</li><li><strong><strong>“Fix the bug and you’ve fixed the feature.”</strong></strong> (busted): One fix, three more defects behind it.</li><li><strong><strong>“A green suite means it works.”</strong></strong> (busted): None of the tests called the route.</li><li><strong><strong>“A test can see imports inside functions.”</strong></strong> (confirmed): Python’s <code>ast</code> module parses every file without running a line.</li><li><strong><strong>“Only the real deployment proves a route.”</strong></strong> (confirmed): Checks against it and its image found the other three defects.</li></ul>
+<h3>By the numbers</h3>
+<ul><li>4 separate defects in one upload, and no request could get past the first until it was fixed</li><li>0 tests in the green suite that sent a request to the upload route</li><li>1 third-party import missing from the production image: the one inside the handler</li></ul>
+<h3>Correction</h3>
+<p>The night I merged the fix, I believed it made photo upload work. It fixed one of four defects.</p>
+<p>Updated December 2026: an earlier version said I saw the fixed upload still answer 500. I ran its write steps inside the running container, so every upload would have. It also said each defect hid the next; only the first did, and the dead link only shows on a separate request. The experiment’s traceback now says line 6, and the walker has the skip list its checklist mentions.</p>
+<hr>
+<h2>Months in the code, four defects deep</h2>
+<p><strong>April · incident:</strong> <code>import aiofiles</code> lands inside the photo-upload handler, in a commit titled “Massive changes done. Several modules done.” No requirements file lists <code>aiofiles</code>, then or ever.</p>
+<p><strong>Lesson:</strong> An import inside a function is a promise Python checks only when that line runs.</p>
+<p><strong>August · progress:</strong> The API goes live, and <code>/health</code> answers 200.</p>
+<p><strong>Lesson:</strong> A health check proves the process is up, not that any feature works.</p>
+<p><strong>September · all green:</strong> One night, the whole suite passes. None of the tests calls the upload route.</p>
+<p><strong>Lesson:</strong> Count the tests that send a real request to the route, not the tests in the suite.</p>
+<p><strong>That night · the clue:</strong> During an audit of dependency versions, the running container answers <code>ModuleNotFoundError: No module named &#x27;aiofiles&#x27;</code>. It’s the only third-party import missing from the production image.</p>
+<p><strong>Same night · progress:</strong> The fix merges. The handler writes the file without <code>aiofiles</code>, and a new test, the import walker, checks every import, function bodies included.</p>
+<p><strong>Lesson:</strong> When a package is missing, ask whether you need it before you install it.</p>
+<p><strong>Next afternoon · progress:</strong> The release with the fix reaches production.</p>
+<p><strong>Minutes later · incident:</strong> I run the handler’s write steps inside the running container. They still fail, so every upload would still answer 500. Only the exception changed: <code>OSError: [Errno 30] Read-only file system: &#x27;/media/photos&#x27;</code>.</p>
+<p><strong>Lesson:</strong> Verify the feature, not the fix.</p>
+<p><strong>Same afternoon · incident:</strong> A third defect: nothing serves <code>/media</code>, so any <code>photo_url</code> the upload returned would have been a 404.</p>
+<p><strong>Lesson:</strong> A 200 from your API is not the user’s outcome.</p>
+<p><strong>Same afternoon · progress:</strong> I write the fix for both: photos get their own volume at <code>/media</code>, outside the app’s public <code>/static</code> folder, and an authenticated route to read them back.</p>
+<p><strong>October · incident:</strong> A load test on a stack running the production image: the photo is stored and comes back intact, and the upload answers 500 anyway, now with <code>MissingGreenlet</code>.</p>
+<p><strong>Lesson:</strong> Building the response is part of the route. Test it with a real database.</p>
+<h2>If the app boots, are its imports fine?</h2>
+<p><strong>The myth:</strong> If the server starts without an ImportError, every package the code needs is installed.</p>
+<p>This is the one I had wrong. In Python, <code>import</code> isn’t a declaration the interpreter checks ahead of time. It’s a statement, and it runs when execution reaches it, like any other line.</p>
+<p>When the app starts, uvicorn imports <code>app.main</code>, which imports every router module, and each import at the top of those files runs right then. A missing package there crashes startup. That’s the check I thought I had.</p>
+<p>An import inside a function is different. Loading the file only defines the function; nothing in its body runs. Python looks for <code>aiofiles</code> the first time a request reaches that line. When the package isn’t there, it raises <code>ModuleNotFoundError</code>, and FastAPI turns the unhandled exception into a 500.</p>
+<h3>The experiment that settles it</h3>
+<p>Two files and two commands, on Python 3.12. Don’t install anything; that’s the point.</p>
+<pre># app/routes.py
+import json  # runs when the module loads
+
+
+def upload_photo(data: bytes) -&gt; str:
+    import aiofiles  # runs only when this line is reached
+    return &quot;saved&quot;
+
+# app/main.py
+from app import routes  # what your server does at startup
+
+print(&quot;app booted&quot;)</pre>
+<pre>$ python3.12 -c &quot;import app.main&quot;
+app booted
+
+$ python3.12 -c &#x27;from app import routes; routes.upload_photo(b&quot;x&quot;)&#x27;
+Traceback (most recent call last):
+  File &quot;&lt;string&gt;&quot;, line 1, in &lt;module&gt;
+  File &quot;/path/to/app/routes.py&quot;, line 6, in upload_photo
+    import aiofiles  # runs only when this line is reached
+    ^^^^^^^^^^^^^^^
+ModuleNotFoundError: No module named &#x27;aiofiles&#x27;</pre>
+<p>The app boots. The call fails. The only difference is whether anyone called the function, and neither a health check nor a test that skips the route ever does.</p>
+<p>People put imports inside functions for good reasons: to break an import cycle, to keep an optional package optional, or to keep startup fast. Each one moves the check from boot time to the first call.</p>
+<p>Busted</p>
+<figure><img src="https://maimul.github.io/blog/003-every-test-passed-production-500/medium/fig-1.png" alt="At startup the server imports app.main and routes.py, so every top-level import runs and GET /health answers 200, while the import inside upload_photo does not run. On the first upload request the handler runs, reaches import aiofiles, raises ModuleNotFoundError, and the API answers 500."></figure>
+<p><em><strong>Same file, two moments.</strong> The blue lane is everything a deploy checks: the server starts, the module loads, <code>/health</code> answers. The pink lane only happens when someone uploads a photo, and it’s the only place the missing package can show up.</em></p>
+<h2>Why the fix didn’t fix the feature</h2>
+<p><strong>The myth:</strong> Fix the bug that broke the feature, and the feature works.</p>
+<p>The fix reached production the next afternoon. Minutes later I ran the handler’s write steps inside the running container. They still failed, so every upload would still have answered 500. Only the exception had changed.</p>
+<p>The container runs with <code>readOnlyRootFilesystem: true</code>, a sensible Kubernetes hardening setting, and nothing was mounted at <code>/media</code>. The handler first creates its folder under <code>/media</code> with <code>os.makedirs</code>, and that call failed before any write. That lived in the deployment, where no unit test goes.</p>
+<p>The same afternoon I found a third. On success the handler returned a <code>photo_url</code> under <code>/media</code>, and nothing served <code>/media</code>: a request for a file under it on production came back 404. Mounting a volume alone would have left every stored photo unreachable.</p>
+<p>The quick fix would have been to save photos under <code>/static</code>, which anyone can fetch without a login. But these photos can show personal data, and an unguessable URL is not access control. So the photos got their own volume, outside <code>/static</code>, and an authenticated route to read them back.</p>
+<pre>before:  ModuleNotFoundError: No module named &#x27;aiofiles&#x27;
+after:   OSError: [Errno 30] Read-only file system: &#x27;/media/photos&#x27;</pre>
+<p>Then, in October, came a load test on a stack running the production image. The storage half finally worked: the photo was stored and came back byte for byte. The upload still answered 500.</p>
+<p>The 500 came after the work was done. The route built its response with a Pydantic model’s <code>model_validate</code>, and the model read a relationship (SQLAlchemy’s link from a row to rows in another table) that wasn’t loaded after the commit, when the route saved the row. Reading it then needs a hidden query, a lazy load, and async SQLAlchemy can’t run one from a plain attribute read. So it raised <code>MissingGreenlet</code>, pydantic reported that as a <code>ValidationError</code> on the field, and the client got a 500 for a request that had worked.</p>
+<p>A 500 after the commit is worse than one before it: the data is saved, the client is told it failed, and a client that retries does the work twice. A mocked database never commits, so it can’t show you this.</p>
+<p>Think of the four defects as four doors between a photo and a working feature, in the order the handler reaches them.</p>
+<p>Busted</p>
+<figure><img src="https://maimul.github.io/blog/003-every-test-passed-production-500/medium/fig-2.png" alt="Four defects in the order the upload handler reaches them, coloured by where each one lives. One, in the code: import aiofiles raised ModuleNotFoundError, found in a dependency audit; the fix is to drop the import. Two, in the deployment: makedirs under /media failed on a read-only file system, found after the deploy; the fix is a mounted volume. Three, in the deployment: a returned photo_url would give 404 because nothing served /media, found by a request under /media; the fix is an authenticated route. Four, in the response: model_validate read an unloaded relationship and raised MissingGreenlet, found by a load test; the fix is to eager-load what the response reads."></figure>
+<p><em><strong>The first defect hid the rest.</strong> An upload stops at the first door that throws, so while door 1 threw, no upload could reach door 2 or 4, and none could return a link to open for door 3. Only door 1 lived in the code; doors 2 and 3 lived in the deployment, and door 4 in how the response is built after the database commit. The last line of each door is the fix that applies to it.</em></p>
+<h2>What was a green suite actually testing?</h2>
+<p><strong>The myth:</strong> A green test suite and a passing smoke test mean the feature works.</p>
+<p>The upload’s tests called the service layer with a mocked database. One saved a made-up photo path and checked it came back. None sent a request to the route, so none ran the import, the write, the link or the response.</p>
+<p>The deploy’s smoke test asks one question: does <code>/health</code> answer 200? It always did, because <code>/health</code> doesn’t upload photos. Here’s what each check could see.</p>
+<p><em>Check</em></p>
+<h3>Deploy smoke test (GET /health)</h3>
+<p>1 · import: blind</p>
+<p>2 · write: blind</p>
+<p>3 · link: blind</p>
+<p>4 · reply: blind</p>
+<h3>Unit tests (service, mocked database)</h3>
+<p>1 · import: blind</p>
+<p>2 · write: blind</p>
+<p>3 · link: blind</p>
+<p>4 · reply: blind</p>
+<h3>Import walker (added that night)</h3>
+<p>1 · import: sees</p>
+<p>2 · write: blind</p>
+<p>3 · link: blind</p>
+<p>4 · reply: blind</p>
+<h3>A real upload on the deployment</h3>
+<p>1 · import: sees</p>
+<p>2 · write: sees</p>
+<p>3 · link: sees</p>
+<p>4 · reply: sees</p>
+<blockquote>“A green rollout, green CI, and a green test suite all reported success over a feature that has never once worked in production.”</blockquote>
+<h3>Classifieds · the same audit, both directions, one night</h3>
+<h3>Wanted</h3>
+<p><code>aiofiles</code>. Imported since April by a photo upload handler. Never installed. Answers to <code>ModuleNotFoundError</code>. No longer required.</p>
+<h3>Found</h3>
+<p>An API client SDK, pinned in the requirements and installed in every production image. Never imported by anything. Removed the same night.</p>
+<p>Busted</p>
+<h2>What held up: a plain write, and a test that reads every import</h2>
+<p><strong>Confirmed:</strong> A plain write needs no extra package, and a test that parses every file finds the imports hiding inside functions. Here they are to copy.</p>
+<h3>1. Drop the dependency you don’t need</h3>
+<p>I dropped the <code>aiofiles</code> import rather than installing the package. The upload is already fully in memory, because the upload helper buffers it to enforce a size cap, so an async file library has nothing left to stream. A plain write on a worker thread keeps the event loop free and imports nothing new.</p>
+<pre># Before: inside the handler
+import aiofiles
+
+async with aiofiles.open(file_path, &quot;wb&quot;) as out_file:
+    await out_file.write(upload.data)
+
+# After: the same write, off the event loop
+import asyncio
+
+def _write_photo() -&gt; None:
+    with open(file_path, &quot;wb&quot;) as out_file:
+        out_file.write(upload.data)
+
+await asyncio.to_thread(_write_photo)</pre>
+<h3>2. Walk every import, function bodies included</h3>
+<p>This is a trimmed version of the import walker I added that night. <code>ast</code> parses each file without running it, and <code>ast.walk</code> visits every node at any depth, so it finds the imports inside functions too. It skips the standard library (<code>sys.stdlib_module_names</code>, Python 3.10 and later) and your own package, then tries to import each name. Save it as <code>tests/test_imports_installed.py</code> and set the three constants. <code>OPTIONAL</code> is my addition for this page, for imports you make optional on purpose; the test I added has no skip list.</p>
+<pre>import ast
+import importlib
+import sys
+from pathlib import Path
+
+APP_ROOT = Path(__file__).resolve().parents[1] / &quot;app&quot;
+OWN_PACKAGE = &quot;app&quot;
+# Imports you wrap in try/except ImportError on purpose.
+OPTIONAL = set()
+
+
+def third_party_imports():
+    stdlib = set(sys.stdlib_module_names)
+    found = {}
+    for path in APP_ROOT.rglob(&quot;*.py&quot;):
+        tree = ast.parse(path.read_text(encoding=&quot;utf-8&quot;))
+        # ast.walk visits every node, so it also finds
+        # the imports inside function bodies.
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                names = [a.name.split(&quot;.&quot;)[0] for a in node.names]
+            elif (isinstance(node, ast.ImportFrom)
+                  and node.level == 0 and node.module):
+                names = [node.module.split(&quot;.&quot;)[0]]
+            else:
+                continue
+            for name in names:
+                if name in stdlib or name == OWN_PACKAGE:
+                    continue
+                rel = str(path.relative_to(APP_ROOT.parent))
+                found.setdefault(name, set()).add(rel)
+    return found
+
+
+def test_every_third_party_import_is_installed():
+    imports = third_party_imports()
+    # An empty scan must not pass by accident.
+    assert imports, &quot;found no third-party imports&quot;
+    missing = []
+    for name, files in sorted(imports.items()):
+        if name in OPTIONAL:
+            continue
+        try:
+            importlib.import_module(name)
+        except ImportError:
+            where = &quot;, &quot;.join(sorted(files))
+            missing.append(f&quot;{name} (imported by {where})&quot;)
+    assert not missing, &quot;not installed:\n  &quot; + &quot;\n  &quot;.join(missing)</pre>
+<h3>3. Watch it fail before you trust it</h3>
+<p>A test that has never failed proves nothing. In my app it failed on the real bug and named the file, then passed on the fix. On the toy app from the experiment, it fails like this:</p>
+<pre>E       AssertionError: not installed:
+E           aiofiles (imported by app/routes.py)</pre>
+<p><strong>Project root:</strong> Run the walker</p>
+<pre>pytest tests/test_imports_installed.py -q</pre>
+<h3>4. Check the image you ship</h3>
+<p>The walker runs in your test environment, which usually has dev requirements too, so a package that only lives there passes the test and still fails in production (deptry, a tool that compares a project’s imports with its declared dependencies, calls this <code>DEP004</code>). Ask the image itself. That’s how I confirmed it.</p>
+<p><strong>Laptop or CI:</strong> Ask a built image</p>
+<pre>docker run --rm --entrypoint python &lt;your-image&gt; -c &quot;import aiofiles&quot;</pre>
+<p><strong>Anywhere with cluster access:</strong> Ask the running pod</p>
+<pre>kubectl exec deploy/&lt;app&gt; -- python -c &quot;import aiofiles&quot;</pre>
+<h3>5. Prove the feature with a real request</h3>
+<p>Doors 2, 3 and 4 lived where no unit test went. The only check that covers them all is a real upload through the deployed API, then fetching the photo back. Close the feature when both answer 2xx and the bytes match. The route is an example.</p>
+<p><strong>Terminal:</strong> Upload: expect 200, not 500</p>
+<pre>curl -sS -o /dev/null -w &#x27;%{http_code}\n&#x27; -H &quot;Authorization: Bearer $TOKEN&quot; -F &quot;file=@photo.jpg&quot; &quot;$API/items/$ITEM_ID/photo&quot;</pre>
+<p><strong>Terminal:</strong> Fetch it back and compare the bytes</p>
+<pre>curl -sS -o back.jpg -w &#x27;%{http_code}\n&#x27; -H &quot;Authorization: Bearer $TOKEN&quot; &quot;$API/items/$ITEM_ID/photo&quot; &amp;&amp; cmp photo.jpg back.jpg &amp;&amp; echo identical</pre>
+<p>That night in September, every test passed. Before the night was out one more joined them, and it was the first that could see the import. The other three doors needed something no test suite gave me: one real photo, uploaded to the real thing.</p>
+<p>Confirmed</p>
+<h2>A route that 500s while everything is green: check these in order</h2>
+<h3>1. Read the last line of the traceback</h3>
+<p><code>ModuleNotFoundError</code> in production with green tests means your code imports a package the image doesn’t have. Declare it, or drop the import as I did.</p>
+<h3>2. Ask the running container</h3>
+<p>If the import fails here, the package isn’t in what you shipped.</p>
+<pre>kubectl exec deploy/&lt;app&gt; -- python -c &quot;import &lt;pkg&gt;&quot;</pre>
+<h3>3. Find imports that hide inside functions</h3>
+<p>An indented import is inside a function, a class or a <code>try</code> block. Each one is checked only when its line runs.</p>
+<pre>grep -rnE &#x27;^[[:space:]]+(import|from)[[:space:]]&#x27; app/</pre>
+<h3>4. Add the import walker to CI</h3>
+<p>Uninstall a package your app imports and watch the test fail, naming the file, before you trust it. Put names you wrap in <code>try</code> / <code>except ImportError</code> on purpose in <code>OPTIONAL</code>.</p>
+<h3>5. Check both directions</h3>
+<p>Imports with no package break at run time; packages with no import ship for nothing. deptry reports both (<code>DEP001</code>, <code>DEP002</code>).</p>
+<pre>pip install deptry
+deptry .</pre>
+<h3>6. Can the app write where it writes?</h3>
+<p>With a read-only root filesystem, only mounted volumes are writable. It prints exit code 0 if the app can write there, 1 if it can’t.</p>
+<pre>kubectl exec deploy/&lt;app&gt; -- test -w /media; echo $?</pre>
+<h3>7. Does anything serve the URL you return?</h3>
+<p>Fetch the link the API hands back. A 404 there means the upload succeeded and the feature still failed.</p>
+<h3>8. Does the response survive a real database?</h3>
+<p>With async SQLAlchemy, serialising a just-committed row reads its relationships, and the traceback can end in pydantic’s <code>ValidationError</code> with <code>MissingGreenlet</code> inside it. Load them when you read the row back after the commit (<code>selectinload</code>), or declare <code>lazy=&quot;raise&quot;</code> so nothing loads by surprise, and test the route against a real database.</p>
+<h3>Key takeaways</h3>
+<ol><li><strong>Python checks an import when the line runs, not when the app boots.</strong> Walk every import, function bodies included, and check the image you ship.</li><li><strong>A green suite only covers what it calls.</strong> Ask which test sends a real request through the route. For my upload, none did.</li><li><strong>Fixing the bug isn’t fixing the feature.</strong> Close it when a real upload comes back and the photo opens, not when CI turns green.</li></ol>
+<h2>Where else a green suite can’t see</h2>
+<h3>Python 3.15’s lazy import</h3>
+<p><code>lazy import x</code> at the top of a file defers loading until first use, and a missing package raises there, not at startup. On Python 3.15.3 the toy app with a lazy import of a missing package booted, the call failed, and the walker still caught it: <code>ast</code> parses it as an <code>Import</code> with <code>is_lazy</code> set.</p>
+<h3>Read-only containers</h3>
+<p>With <code>readOnlyRootFilesystem</code>, every write outside a mounted volume fails with Errno 30. When one handler writes to a hard-coded path, search the code for every other file write and check each lands on a volume.</p>
+<h2>Myth or fact?</h2>
+<p><strong>Q1 python -c &quot;import app.main&quot; succeeds, so every package your app imports is installed.</strong></p>
+<p><strong>Myth.</strong> Only the imports that ran during loading were checked: the ones at module level. An import inside a function waits for its first call.</p>
+<p><strong>Q2 If the upload route returns 200, the feature works.</strong></p>
+<p><strong>Myth.</strong> The <code>photo_url</code> it returns has to open too. In my app it pointed at <code>/media</code>, which nothing served, so every link would have been a 404. The feature works when the photo comes back.</p>
+<p><strong>Q3 To catch MissingGreenlet, a test has to run against a real database.</strong></p>
+<p><strong>Fact.</strong> A mock never commits or lazy-loads anything. Only a real database shows it.</p>
+<h2>Words from this issue</h2>
+<p><strong>Top-level import</strong><br>An import at the top of a file, outside any function. It runs when the module is first imported, so a missing package stops startup.</p>
+<p><strong>Import inside a function</strong><br>It runs only when that line runs, so a missing package fails on the first call, not at startup.</p>
+<p><strong>ModuleNotFoundError</strong><br>Raised when Python can’t find a module to import. A subclass of <code>ImportError</code>.</p>
+<p><strong>readOnlyRootFilesystem</strong><br>A Kubernetes setting: the container can only write to volumes mounted into it.</p>
+<p><strong>MissingGreenlet</strong><br>SQLAlchemy’s error when async code triggers a lazy load where it can’t wait for the database. Pydantic may report it inside a <code>ValidationError</code>.</p>
+<p><strong>Lazy load</strong><br>SQLAlchemy fetching a relationship (the rows another table links to this one) with a query of its own, the first time code reads it.</p>
+<p><strong>Smoke test</strong><br>A quick check after a deploy that the app is up. Here it was one request to <code>/health</code>.</p>
+<p><strong>Event loop</strong><br>The part of an async Python app that takes turns running requests. Blocking work on it stalls them all; <code>asyncio.to_thread</code> moves that work to a thread.</p>
+<h3>Sources and further reading</h3>
+<p><strong>Imports</strong><br><a href="https://docs.python.org/3/reference/simple_stmts.html#the-import-statement">The import statement</a> in the Python reference, including <a href="https://docs.python.org/3/reference/simple_stmts.html#lazy-imports">lazy imports</a> (3.15).</p>
+<p><strong>The walker</strong><br><a href="https://docs.python.org/3/library/ast.html">ast</a> and <a href="https://docs.python.org/3/library/sys.html#sys.stdlib_module_names">sys.stdlib_module_names</a>.</p>
+<p><strong>The write</strong><br><a href="https://docs.python.org/3/library/asyncio-task.html#asyncio.to_thread">asyncio.to_thread</a>: blocking work off the event loop.</p>
+<p><strong>Both directions</strong><br><a href="https://deptry.com/">deptry</a>: missing, unused and dev-only dependencies.</p>
+<p><strong>Read-only containers</strong><br><a href="https://kubernetes.io/docs/tasks/configure-pod-container/security-context/">Configure a security context</a>, including <code>readOnlyRootFilesystem</code>.</p>
+<p><strong>Async lazy loads</strong><br>SQLAlchemy’s <a href="https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html">asyncio guide</a> on <code>lazy=&quot;raise&quot;</code> and eager loading, and the <a href="https://docs.sqlalchemy.org/en/20/errors.html#error-xd2s">MissingGreenlet</a> error.</p>
+<p><strong>About this edition</strong><br>The deployment name, the route and the <code>/media</code> subfolder in the commands and errors are examples.</p>
+</article>
+</body>
+</html>

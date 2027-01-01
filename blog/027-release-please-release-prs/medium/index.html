@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>“I Have Created a Release”: An Interview with release-please</title>
+<meta name="description" content="release-please keeps one pull request open with your next version and changelog, and releases nothing until you merge it. In an imagined interview it explains how it picks a version and who builds it. Then I weigh it against its rivals, and you leave with a setup you can copy.">
+<meta name="author" content="Maimul">
+<meta name="robots" content="noindex">
+<meta property="og:type" content="article">
+<meta property="og:title" content="“I Have Created a Release”: An Interview with release-please">
+<meta property="og:description" content="release-please keeps one pull request open with your next version and changelog, and releases nothing until you merge it. In an imagined interview it explains how it picks a version and who builds it. Then I weigh it against its rivals, and you leave with a setup you can copy.">
+<meta property="article:published_time" content="2026-12-31">
+<meta property="article:tag" content="release-please">
+<meta property="article:tag" content="conventional-commits">
+<meta property="article:tag" content="semver">
+<meta property="article:tag" content="github-actions">
+<meta property="article:tag" content="changelog">
+<meta property="article:tag" content="monorepo">
+<meta property="article:tag" content="release-automation">
+<style>body{max-width:700px;margin:2rem auto;padding:0 1rem;font:18px/1.6 Georgia,serif}img{max-width:100%;height:auto}pre{overflow-x:auto;background:#f4f4f4;padding:1rem}</style>
+</head>
+<body>
+<article>
+<h1>“I Have Created a Release”: An Interview with release-please</h1>
+<p><em>release-please keeps one pull request open with your next version and changelog, and releases nothing until you merge it. In an imagined interview it explains how it picks a version and who builds it. Then I weigh it against its rivals, and you leave with a setup you can copy.</em></p>
+<figure><img src="https://maimul.github.io/blog/027-release-please-release-prs/cover.png" alt="“I Have Created a Release”: An Interview with release-please"></figure>
+<h3>TL;DR</h3>
+<p><strong>release-please</strong> is an open-source release tool in Google’s googleapis organisation on GitHub (Apache 2.0). It reads your <strong>Conventional Commit</strong> messages and keeps one <strong>release pull request</strong> open with the next version, the changelog entry and the version changed in your files, and it updates that pull request as work lands. Merging it is the release: the next run tags the commit the merge put on main and creates the GitHub release. It never publishes your package; you add that step. For a monorepo, a config file and a manifest let one pull request release many packages.</p>
+<h3>Related to</h3>
+<p>release-please · Conventional Commits · Semantic Versioning · GitHub Actions · Changelogs · Monorepos</p>
+<h3>What you’ll learn</h3>
+<ol><li>How release-please turns <code>fix:</code>, <code>feat:</code> and <code>feat!:</code> commits into a version number, a changelog entry and a release pull request.</li><li>What happens when you merge that pull request, and why the bot needs nothing but GitHub to remember it.</li><li>How it compares with semantic-release, changesets, release-it, python-semantic-release, GoReleaser and bump2v.</li><li>A workflow, a config file and a manifest you can add today, and how to check they worked.</li></ol>
+<h3>Who it’s for</h3>
+<p>Anyone who maintains a project on GitHub and still bumps versions and writes changelogs by hand, or who is choosing a release tool for a library or a monorepo.</p>
+<p><strong>Level:</strong> beginner. You’ll want to know git and to have seen a GitHub Actions workflow.</p>
+<hr>
+<p>I opened the pull request that released yargs 18.2.1, and its first line is a robot emoji and a cheerful “I have created a release <em>beep</em> <em>boop</em>”. Below it sit six bug fixes, a link comparing v18.2.0 with v18.2.1, and changes to three files: <code>CHANGELOG.md</code>, <code>package.json</code> and <code>package-lock.json</code>.</p>
+<p>Nobody typed that list. A bot called <strong>release-please</strong> wrote it from the project’s commit messages and then waited for a person to press merge. The robot line is the default header in release-please’s source code, so every release pull request it opens starts the same way. (yargs is a Node.js package, and release-please’s own README uses it as its Node.js example.)</p>
+<p>The bot has a strong personality. It never releases on its own, it keeps no memory of its own, and it is very particular about how you write commits. That makes it a good interviewee. So this issue is an interview: it’s imagined, but every answer comes from public sources, mostly release-please’s own docs and code.</p>
+<p><strong>So what is this bot, and should it be releasing your project?</strong></p>
+<hr>
+<h3>Explain it simply: The proof on the editor’s desk</h3>
+<p>Picture a newspaper where a proof of the next edition always sits on the editor’s desk. Each time a reporter files a story, the proof is reprinted with it, and the front page says which edition number it will be. Nothing goes to the printer until the editor signs it. release-please keeps that proof for your project. The proof is the release pull request, and merging it is the signature.</p>
+<h3>Who’s who in this interview</h3>
+<ul><li><strong><strong>release-please</strong></strong> (interviewee): The interviewee. A bot that reads your commits and writes release pull requests. Polite, precise, never in a hurry.</li><li><strong><strong>The release pull request</strong></strong> (autorelease: pending): Its one standing proposal: the next version, the changelog entry and the file edits.</li><li><strong><strong>Conventional Commits</strong></strong> (its input): The commit message format it reads: <code>fix:</code>, <code>feat:</code>, <code>feat!:</code>.</li><li><strong><strong>The config file and the manifest</strong></strong> (monorepos): Two JSON files: <code>release-please-config.json</code> says what to release, and <code>.release-please-manifest.json</code> what was released last.</li><li><strong><strong>release-please-action</strong></strong> (runner): The GitHub Action that runs it on every push to your main branch.</li><li><strong><strong>GITHUB_TOKEN</strong></strong> (default): The token GitHub gives each workflow run, and the one the action uses unless you pass another.</li></ul>
+<h3>By the numbers</h3>
+<ul><li>19 release types its README documents, from <code>node</code> and <code>python</code> to <code>helm</code> and <code>terraform-module</code></li><li>281 versions tracked in one manifest file in Google’s google-cloud-node repository, when I looked in December 2026</li><li>2 approvals from Google’s googlers team that a pull request from outside needs</li><li>0 packages it publishes for you. That step is yours.</li></ul>
+<h3>Correction</h3>
+<p>The README’s list for after the merge starts with “Updates your changelog file”. I first read that as the merge writing it. Those edits are already in the pull request; the next run only tags and releases.</p>
+<hr>
+<h2>One pull request that keeps itself up to date</h2>
+<p>Two words first. <strong>Conventional Commits</strong> is a convention for commit messages, not a tool: a type such as <code>fix</code> or <code>feat</code>, a colon, and a description, as in <code>fix: handle an empty file</code>. <strong>Semantic Versioning</strong> (SemVer) is the MAJOR.MINOR.PATCH numbering scheme, where a breaking change raises the first number, a feature the second and a fix the third. release-please joins the two.</p>
+<p>A <strong>release pull request</strong> is release-please’s name for the pull request it keeps open. It holds every change the release will make, so you can review it like any other pull request.</p>
+<h3>Imagined interview · part one · what it is and how it works</h3>
+<p><strong>Me:</strong> So what are you?</p>
+<p><strong>release-please:</strong> A release bot. I automate changelog generation, GitHub releases and version bumps. I read your commit history through the GitHub API, look for Conventional Commit messages, and open release pull requests. I don’t publish to package managers, and I don’t do complex branch management.</p>
+<p><strong>Me:</strong> Why a pull request? Why not release every merge?</p>
+<p><strong>release-please:</strong> Because you decide when. Rather than releasing everything that lands on your default branch, I keep a release pull request open and update it as more work is merged. When you’re ready to release, merge it. Squash merges and merge commits both work, though I highly recommend squash merges.</p>
+<p><strong>Me:</strong> How do you pick the number?</p>
+<p><strong>release-please:</strong> From the commit type. <code>fix:</code> is a patch, <code>feat:</code> is a minor, and a <code>!</code> after the type, as in <code>feat!:</code> or <code>refactor!:</code>, is a major. With several commits, the biggest change wins. <code>feat</code>, <code>fix</code> and <code>deps</code> (dependency update) commits are what I call releasable units. A <code>chore:</code> or <code>build:</code> commit isn’t, so on its own it gets no release.</p>
+<p><strong>Me:</strong> What’s inside the pull request?</p>
+<p><strong>release-please:</strong> Everything the release changes: the new version in your files, such as <code>package.json</code> for Node.js, and a new entry at the top of <code>CHANGELOG.md</code> with your commits under headings like Features and Bug Fixes. Its title follows a pattern; on yargs it reads <code>chore(main): release 18.2.1</code>, where <code>(main)</code> is the branch it releases from. It carries the label <code>autorelease: pending</code>.</p>
+<p><strong>Me:</strong> And when I merge it?</p>
+<p><strong>release-please:</strong> The merge puts those edits on main, and that push runs me again. I find the merged pull request by its label, tag the commit the merge put on main with the version, create a GitHub release with the notes from the pull request, and swap the label for <code>autorelease: tagged</code>. Then I start collecting for the next one.</p>
+<p><strong>Me:</strong> Where do you keep track of all this?</p>
+<p><strong>release-please:</strong> Nowhere of my own. I have no database, and I don’t even run git: I work through the GitHub API. I find your last release from your GitHub releases, or failing that your tags. The release pull request’s branch name, title and body are formatted so I can read them back. That’s also why an old pull request still labelled <code>autorelease: pending</code> confuses me: I think a release is still in flight.</p>
+<p><strong>The pull request is its memory.</strong> That last answer is the one the rest of this issue hangs on. release-please’s design notes put it plainly: it “operates without a database of information and so it relies on GitHub as the source of its information. Due to this, the release pull request is heavily formatted and its structure is load-bearing.” The branch name, title, body and label are how the next run knows what it proposed, what you merged and what is still to be tagged. Every run follows the same loop:</p>
+<figure><img src="https://maimul.github.io/blog/027-release-please-release-prs/medium/fig-1.png" alt="The release-please loop. Commits land on main. Every push runs release-please, which first tags and releases any merged release pull request, then opens or updates the release pull request, labelled autorelease: pending. You merge it. The next run tags v1.5.0, creates the GitHub release and labels the pull request autorelease: tagged. Your own publish step runs only when a release was created, and the next fix or feat starts the next release pull request."></figure>
+<p><em><strong>Two halves in every run, releases first.</strong> The action first tags anything you’ve merged, then opens or refreshes the release pull request. The only step a person takes is the green arrow. Publishing is a step you add yourself, gated on <code>release_created</code>, an output the action sets when this run released the root package (<code>.</code>). The example uses the <code>simple</code> release type, which keeps the version in <code>version.txt</code>.</em></p>
+<blockquote>“Separate deciding the next version from shipping it, and give a person one obvious place to say yes.”</blockquote>
+<h2>Four commits, one version number</h2>
+<p>Here is how it picks the number, applied to an example. The last release was <code>v1.4.2</code>, and four commits have landed on main since. release-please gives each one a bump from its type, sets aside the ones that aren’t releasable, and takes the biggest bump of the rest. Then it writes the changelog entry, grouping commits under a heading per type.</p>
+<p>By default only some types make it into the notes. Features, Bug Fixes, Performance Improvements and Reverts are shown; <code>chore</code>, <code>docs</code>, <code>style</code>, <code>refactor</code>, <code>test</code>, <code>build</code> and <code>ci</code> are hidden. A breaking change shows even when its type is hidden. Whether it releases at all follows this list too, not the README’s releasable units: if the notes would be empty, it opens no release pull request. So a lone <code>perf:</code> or <code>revert:</code> commit still gets a patch release, while a lone <code>deps:</code> commit gets one only in the release types that show it, those for Java, Python and R.</p>
+<ul><li>fix · patch</li><li>feat · minor</li><li>release PR · pending</li><li>released · tagged</li></ul>
+<figure><img src="https://maimul.github.io/blog/027-release-please-release-prs/medium/fig-2.png" alt="Four commits since v1.4.2: two fix commits that each call for a patch, one feat commit that calls for a minor, and one chore commit that is not releasable. The biggest change wins, so the release pull request is titled chore(main): release 1.5.0, changes version.txt from 1.4.2 to 1.5.0, and adds a changelog entry with a Features section and a Bug Fixes section. The chore commit is left out of the notes."></figure>
+<p><em><strong>The biggest change wins.</strong> One <code>feat:</code> outranks any number of <code>fix:</code> commits, and a single <code>!</code> would have made it 2.0.0. In every release type but php, which lists chores, the <code>chore:</code> commit changes nothing; Java, Python and R also count <code>docs</code>. As in the loop above, the version lives in <code>version.txt</code>, the <code>simple</code> release type’s file.</em></p>
+<h2>Your files, your overrides, your token</h2>
+<h3>Imagined interview · part two · your files, your rules</h3>
+<p><strong>Me:</strong> Which languages do you speak?</p>
+<p><strong>release-please:</strong> My README lists 19 release types, and each knows where its language keeps the version: <code>node</code> edits <code>package.json</code>, <code>python</code> edits <code>pyproject.toml</code> and your package’s <code>__init__.py</code>, <code>rust</code> edits <code>Cargo.toml</code>, <code>helm</code> edits <code>Chart.yaml</code> and <code>maven</code> edits <code>pom.xml</code>. <code>go</code> needs only a <code>CHANGELOG.md</code>. <code>simple</code> needs a <code>version.txt</code>. My source registers fifteen more names, such as <code>node-librarian</code>, which google-cloud-node uses.</p>
+<p><strong>Me:</strong> My version also sits in a README and a YAML file.</p>
+<p><strong>release-please:</strong> List them under <code>extra-files</code> in my config file, <code>release-please-config.json</code>. In a plain text file, put <code>x-release-please-version</code> on the line, usually in a comment, and I’ll replace the version on that line. For JSON, YAML and TOML files, give me a <code>jsonpath</code> to the field, as in <code>&quot;extra-files&quot;: [&quot;README.md&quot;, {&quot;type&quot;: &quot;yaml&quot;, &quot;path&quot;: &quot;app.yaml&quot;, &quot;jsonpath&quot;: &quot;$.version&quot;}]</code>; for XML, an <code>xpath</code>.</p>
+<p><strong>Me:</strong> Can I overrule you?</p>
+<p><strong>release-please:</strong> Yes. Put <code>Release-As: 2.0.0</code> in a commit body, even on a <code>chore:</code> commit, and I’ll propose exactly that version. If a feature pull request’s squash commit made bad notes, edit that merged pull request’s description and add a section between <code>BEGIN_COMMIT_OVERRIDE</code> and <code>END_COMMIT_OVERRIDE</code>. I use it on my next run. It needs a squash merge, so I know which commit it replaces.</p>
+<p><strong>Me:</strong> How do I run you?</p>
+<p><strong>release-please:</strong> The easiest way is the GitHub Action, <code>googleapis/release-please-action</code>. I also come as a command-line tool on npm, <code>release-please</code>, whose <code>bootstrap</code> command opens a pull request with my config file and manifest for you.</p>
+<p><strong>Me:</strong> My CI never ran on your pull request.</p>
+<p><strong>release-please:</strong> You let me use the default <code>GITHUB_TOKEN</code>. Pull requests and tags made with that token don’t start new workflow runs; GitHub does that so workflows can’t set each other off forever. If you want your checks to run on my pull requests, give me a personal access token in a secret, through my <code>token</code> input.</p>
+<h2>Two JSON files, any number of packages</h2>
+<p>A <strong>monorepo</strong> keeps several packages in one repository. release-please calls each releasable package a <strong>component</strong>, and for a monorepo its nearest thing to a database is two files you commit. <code>release-please-config.json</code>, the config file, says what each folder is: its release type and options. <code>.release-please-manifest.json</code>, the manifest, records the version it last released for each folder, and every release pull request rewrites it. You edit the manifest by hand only to bootstrap: to tell release-please the current version of a package it has never released.</p>
+<p>Only commits that touch a component’s folder count for that component, so a fix in one package doesn’t bump the others. By default all the components share one release pull request, titled after the branch (<code>chore: release main</code>) instead of a version; set <code>separate-pull-requests</code> to <code>true</code> to give each its own. Either way, each tag carries the component’s name, <code>&lt;component&gt;-v&lt;version&gt;</code>. Plugins handle what one package can’t know alone: <code>node-workspace</code> bumps local packages whose dependencies were released, <code>cargo-workspace</code> does the same for Rust, and <code>linked-versions</code> keeps a group on one version. Google’s google-cloud-node runs this way.</p>
+<figure><img src="https://maimul.github.io/blog/027-release-please-release-prs/medium/fig-3.png" alt="A monorepo with two components. release-please-config.json maps packages/api to component api and packages/web to component web, both node. The manifest says api is at 2.0.3 and web at 0.4.0. A feat commit touches packages/api, a fix commit touches packages/web, and a docs commit touches neither. One pull request, chore: release main, takes api to 2.1.0 and web to 0.4.1. After the merge there are two tags, api-v2.1.0 and web-v0.4.1, and two GitHub releases."></figure>
+<p><em><strong>Commits are sorted by folder.</strong> The <code>feat:</code> raises only <code>api</code>, the <code>fix:</code> only <code>web</code>, and the commit outside both folders belongs to neither. One merge releases both, each with its own tag.</em></p>
+<p>One gotcha catches people moving a single-package repository to the config-and-manifest setup. In that setup, release-please looks for tags named <code>&lt;component&gt;-v&lt;version&gt;</code>. If your tags are plain, like <code>v1.4.2</code>, it can’t find your last release and logs <code>Expected 1 releases, only found 0</code>. Setting <code>&quot;include-component-in-tag&quot;: false</code> makes it look for plain <code>v&lt;version&gt;</code> tags, which is why the quick start below sets it.</p>
+<h2>Six other ways to ship a version, and when to pick each</h2>
+<p>So, should release-please be releasing your project? That comes down to three questions, and every tool here answers them differently: what decides the next version, where a person says yes, and who publishes the package. This part is in my own words, not the bot’s, from each tool’s own docs. One of them, bump2v, is mine, so weigh my view of it accordingly.</p>
+<p><em>Tool</em></p>
+<h3>release-please<br>Apache 2.0</h3>
+<p>What decides the version: Conventional Commits</p>
+<p>Where a person says yes: Merging the release pull request</p>
+<p>Publishes packages? no you add the step</p>
+<h3>semantic-release<br>MIT</h3>
+<p>What decides the version: Commit messages, by default in the Angular convention (the Angular project’s commit format, with types such as <code>feat</code>, <code>fix</code>, <code>docs</code> and <code>perf</code>)</p>
+<p>Where a person says yes: Nowhere: it runs in CI after every successful build on a release branch</p>
+<p>Publishes packages? yes through plugins</p>
+<h3>changesets<br>MIT</h3>
+<p>What decides the version: Changeset files that contributors add, naming each package’s bump and a summary</p>
+<p>Where a person says yes: Merging the Version Packages pull request its action opens</p>
+<p>Publishes packages? yes to npm</p>
+<h3>release-it<br>MIT</h3>
+<p>What decides the version: You, at a prompt, or a plugin that reads commit messages</p>
+<p>Where a person says yes: Confirming each step, unless you run it with <code>--ci</code></p>
+<p>Publishes packages? yes to npm</p>
+<h3>python-semantic-release<br>MIT</h3>
+<p>What decides the version: Commit messages</p>
+<p>Where a person says yes: Nowhere by default: one <code>version</code> command bumps, commits, tags, pushes and creates the release</p>
+<p>Publishes packages? partly uploads your build to the release</p>
+<h3>GoReleaser<br>MIT</h3>
+<p>What decides the version: You, by pushing a git tag</p>
+<p>Where a person says yes: Pushing the tag</p>
+<p>Publishes packages? yes builds and ships artifacts</p>
+<h3>bump2v (mine)<br>MIT</h3>
+<p>What decides the version: The part you name (major, minor or patch), or <code>auto</code> from Conventional Commits</p>
+<p>Where a person says yes: Running the command, or in <code>--pr</code> mode, merging the release pull request it opens</p>
+<p>Publishes packages? no versions, commits, tags, pushes</p>
+<h3>Pick release-please when…</h3>
+<p>your code is on GitHub, you want a person to approve every release with nothing to install but a workflow, and you release packages in several languages or a monorepo. The costs: it works through the GitHub API, so it’s for GitHub repositories; it relies on disciplined commit messages; and publishing is your job.</p>
+<h3>semantic-release when…</h3>
+<p>you want every merge to ship. Its README says it removes “the immediate connection between human emotions and version numbers”. It publishes through plugins, npm among them. The cost is the flip side: there’s no review point between merge and release, and it needs Node.js in your CI.</p>
+<h3>changesets when…</h3>
+<p>you run a JavaScript monorepo (pnpm, yarn or npm workspaces) and would rather contributors say what changed than have a tool infer it from commit messages. Each change gets a small Markdown file with YAML front matter naming the packages and bump types; its body becomes the changelog text. The cost is one more file per change.</p>
+<h3>release-it when…</h3>
+<p>you release from your own machine and like a prompt before each step: bump, commit, tag, push, GitHub or GitLab release, npm. Its README calls it “a generic release tool”, and it’s agnostic to commit conventions until you add the <code>@release-it/conventional-changelog</code> plugin.</p>
+<h3>python-semantic-release when…</h3>
+<p>your project is Python and you want semantic-release’s style there: configuration in <code>pyproject.toml</code> under <code>[tool.semantic_release]</code>, a GitHub Action, and a <code>build_command</code> it runs before tagging. Like semantic-release, it doesn’t stop for a review.</p>
+<h3>GoReleaser is a different job</h3>
+<p>It builds: binaries for many platforms, Docker images and system packages, with SBOMs (software bills of materials: lists of the components a build is made of) and signing, and publishes to Homebrew, Scoop, Winget, AUR and Nix. It uses the latest git tag as the version and doesn’t pick one. It pairs with release-please, which makes the tag. One catch: a tag made with the default token won’t start a tag-triggered workflow either, so run GoReleaser in the same job, gated on <code>release_created</code>, or give release-please a personal access token.</p>
+<h3>bump2v, the tool I maintain</h3>
+<p>One command versions a repository: every file that holds the version, the commit, the tag and the push. It works the same on a laptop or in any CI, needs only Python and git, and its <code>--pr</code> mode proposes each release in a pull request, much like release-please, on GitHub and on GitLab. It’s smaller: no per-language release types (<code>bump2v init</code> finds the files that hold your version and writes them into <code>.bumpversion.cfg</code>, its config file). Its changelog support only works on a hand-written changelog in the Keep a Changelog format, where upcoming changes wait under an Unreleased heading at the top: it moves that section under the new version’s heading. release-please writes the entry from your commits instead.</p>
+<h2>Add release-please to a repository in four files</h2>
+<p>This setup uses the config file and the manifest even for one package, as release-please’s design notes recommend, and the <code>simple</code> release type, which keeps the version in <code>version.txt</code>. For a Node.js or Python project, swap <code>simple</code> for <code>node</code> or <code>python</code> and skip the <code>version.txt</code>; release-please then edits that language’s own files. I checked the workflow with <code>actionlint</code>, a linter for GitHub Actions workflow files, and the config’s keys against release-please’s JSON schema; I haven’t run this exact setup on a repository myself.</p>
+<h3>1. Add the workflow</h3>
+<p>Save this as <code>.github/workflows/release-please.yml</code>. It runs on every push to <code>main</code> with the three permissions the action’s README lists. The README’s examples still say <code>@v4</code>; <code>v5</code> is the current major version, whose breaking change was the move to Node.js 24.</p>
+<pre>name: release-please
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: googleapis/release-please-action@v5
+        id: release
+        # with:
+        #   token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+
+      # Your publish step, only after a release:
+      - name: Publish
+        if: ${{ steps.release.outputs.release_created }}
+        run: echo &quot;Publish ${{ steps.release.outputs.tag_name }}&quot;</pre>
+<p>Leave out <code>release-type</code> in the workflow: without it, the action reads the two files below. The commented <code>token</code> line is for later; “Your checks never start” in the list below says when you need it. To harden the workflow, pin the action to the full commit SHA of a release, as yargs does, with the version in a comment:</p>
+<pre>- uses: googleapis/release-please-action@&lt;full SHA&gt;  # v5.0.4</pre>
+<h3>2. Say what to release</h3>
+<p>Save this as <code>release-please-config.json</code> in the repository root. The <code>&quot;.&quot;</code> key is the root folder, and <code>include-component-in-tag</code> keeps your tags plain, like <code>v1.5.0</code>.</p>
+<pre>{
+  &quot;include-component-in-tag&quot;: false,
+  &quot;packages&quot;: {
+    &quot;.&quot;: {
+      &quot;release-type&quot;: &quot;simple&quot;
+    }
+  }
+}</pre>
+<h3>3. Say where you are now</h3>
+<p>Save the manifest as <code>.release-please-manifest.json</code>, with your current version in place of <code>1.4.2</code>.</p>
+<pre>{
+  &quot;.&quot;: &quot;1.4.2&quot;
+}</pre>
+<p>If release-please can’t find a GitHub release or tag for that version, the first release pull request collects commits from your history, up to 500 by default. To start later, add <code>&quot;bootstrap-sha&quot;</code> to the config with the full SHA of the commit just before the first one you want; it’s ignored once a release pull request has been merged.</p>
+<p>Or let release-please’s command-line tool write both files from your own machine. It pushes a branch and opens a pull request, so it needs a personal access token with what its docs call “repo write permissions”, not the workflow’s <code>GITHUB_TOKEN</code>. Without <code>--initial-version</code> it writes <code>0.0.0</code> into the manifest, so pass your current version:</p>
+<pre>npm i release-please -g
+release-please bootstrap \
+  --token &lt;your personal access token&gt; \
+  --repo-url &lt;owner&gt;/&lt;repo&gt; \
+  --release-type simple \
+  --initial-version &lt;your current version&gt;</pre>
+<h3>4. For simple, add version.txt</h3>
+<p>Create <code>version.txt</code> holding the same version and nothing else. release-please updates this file but won’t create it, while it does create <code>CHANGELOG.md</code> if you have none. Other release types skip this step.</p>
+<pre>1.4.2</pre>
+<h3>5. Let Actions open pull requests</h3>
+<p>In the repository’s <strong>Settings → Actions → General</strong>, turn on <strong>Allow GitHub Actions to create and approve pull requests</strong>. In an organisation, the organisation may have to allow it first. Then commit the four files with a message such as <code>chore: set up release-please</code>, which on its own releases nothing.</p>
+<h3>6. Land a feature or fix and look for the pull request</h3>
+<p>Push or merge a commit whose message starts with <code>feat:</code> or <code>fix:</code>. When the workflow finishes, there should be an open pull request titled <code>chore(main): release …</code> with the label <code>autorelease: pending</code>. These checks use <code>gh</code>, GitHub’s command-line tool.</p>
+<p><strong>Your repository:</strong> Did the workflow run?</p>
+<pre>gh run list --workflow release-please.yml --limit 3</pre>
+<p><strong>Your repository:</strong> Find the release pull request</p>
+<pre>gh pr list --label &quot;autorelease: pending&quot;</pre>
+<h3>7. Merge it and check the release</h3>
+<p>Read the diff first: the new version in <code>version.txt</code>, the manifest and the changelog entry. Merge it. The push from the merge runs the workflow again, and this time it tags the commit the merge put on main, creates the GitHub release and relabels the pull request <code>autorelease: tagged</code>. Your <code>Publish</code> step runs in that run only.</p>
+<p><strong>Your repository:</strong> Merge the release pull request</p>
+<pre>gh pr merge &lt;number&gt; --squash</pre>
+<p><strong>Your repository:</strong> The new GitHub release</p>
+<pre>gh release list --limit 3</pre>
+<p><strong>Your repository:</strong> The pull request is now tagged</p>
+<pre>gh pr list --state merged --label &quot;autorelease: tagged&quot;</pre>
+<p><strong>Your clone:</strong> The tag reached your clone</p>
+<pre>git fetch --tags &amp;&amp; git tag --list &quot;v*&quot;</pre>
+<h2>When release-please doesn’t do what you expect: check these in order</h2>
+<h3>1. Nothing releasable since the last release?</h3>
+<p>A commit counts if it would show in the notes. By default that’s <code>feat</code>, <code>fix</code>, <code>perf</code> and <code>revert</code>; the release types for Java, Python and R add <code>deps</code> and <code>docs</code>. With only <code>chore:</code> or <code>build:</code> commits (php is the exception: it counts <code>chore</code>), the run’s log says <code>No user facing commits found since … - skipping</code>. List the commit subjects since your last tag:</p>
+<pre>git log --format=%s v1.4.2..HEAD</pre>
+<h3>2. An old pull request still says pending?</h3>
+<p>If an earlier release pull request kept <code>autorelease: pending</code>, release-please thinks that release is still in flight. If that release is done or abandoned, remove the label and rerun the workflow.</p>
+<pre>gh pr list --state all --label &quot;autorelease: pending&quot;
+gh pr edit &lt;number&gt; --remove-label &quot;autorelease: pending&quot;</pre>
+<h3>3. The run can’t open a pull request?</h3>
+<p>Turn on <strong>Allow GitHub Actions to create and approve pull requests</strong> under Settings → Actions → General, and in an organisation check that the organisation allows it too.</p>
+<h3>4. Your checks never start on the release pull request?</h3>
+<p>It was opened with the default <code>GITHUB_TOKEN</code>, whose events start no workflow runs. Store a personal access token as a secret and pass it to the action’s <code>token</code> input.</p>
+<h3>5. Plain tags, and the log says Expected 1 releases, only found 0?</h3>
+<p>Your tags are plain, like <code>v1.4.2</code>, but release-please is looking for <code>&lt;component&gt;-v1.4.2</code>. Set <code>&quot;include-component-in-tag&quot;: false</code> in the config.</p>
+<h3>6. The first changelog lists your whole history?</h3>
+<p>Add <code>&quot;bootstrap-sha&quot;</code> at the top level of the config, with the full SHA of the commit before the first one you want in the notes. It’s ignored after the first release pull request is merged, so you can remove it then.</p>
+<h3>7. Wrong version, or wrong notes?</h3>
+<p>For a version of your choosing, commit with a <code>Release-As</code> line in the body. It works even on a <code>chore:</code> commit, which usually releases nothing on its own. For notes, find the feature pull request whose squash commit made the bad notes, edit its description and add an override section; it works only with squash merges.</p>
+<pre>git commit --allow-empty -m &quot;chore: release 2.0.0&quot; \
+  -m &quot;Release-As: 2.0.0&quot;</pre>
+<pre>BEGIN_COMMIT_OVERRIDE
+feat: add a --json flag
+END_COMMIT_OVERRIDE</pre>
+<h3>8. Released, but nothing published?</h3>
+<p>release-please doesn’t publish. Add your publish steps after it, each with <code>if: ${{ steps.release.outputs.release_created }}</code>, as in the quick start. In a monorepo, gate on <code>releases_created</code> or <code>&lt;path&gt;--release_created</code>.</p>
+<h3>Key takeaways</h3>
+<ol><li><strong>A release pull request is a proposal that keeps itself current.</strong> Merging it is the release, so a person always says yes, and only once.</li><li><strong>Your commit messages are the input.</strong> <code>fix</code>, <code>feat</code> and <code>!</code> decide the number; in most release types, <code>chore</code> decides nothing.</li><li><strong>Versioning and publishing are separate jobs.</strong> release-please tags and writes the release. Building and publishing are yours, or a tool like GoReleaser’s.</li></ol>
+<h2>Built in Google’s house, open to anyone who signs the CLA</h2>
+<h3>Imagined interview · part three · who builds it</h3>
+<p><strong>Me:</strong> Who looks after you?</p>
+<p><strong>release-please:</strong> Google’s <code>googleapis</code> organisation on GitHub. My repository dates from April 2019. I’m written in TypeScript, licensed Apache 2.0, and published on npm. My README ends with a disclaimer: “This is not an official Google product.”</p>
+<p><strong>Me:</strong> Who uses you?</p>
+<p><strong>release-please:</strong> Google, first of all. I release myself: my own repository merged <code>chore(main): release 17.13.1</code> in December 2026, like any project that uses me. google-cloud-node runs its monorepo through my config file and manifest. And yargs runs my action on every push to main. When I report a release, its workflow builds the package and stages it on npm, where nobody can install it until a maintainer approves it with two-factor authentication.</p>
+<p><strong>Me:</strong> Can I contribute?</p>
+<p><strong>release-please:</strong> Yes, with some paperwork. My contributing guide starts with an issue that describes your change. If the change is accepted, you sign Google’s Contributor License Agreement (CLA), which a check called <code>cla/google</code> looks for. Then come tests that pass and a pull request title in Conventional Commits style, which another check enforces.</p>
+<p><strong>Me:</strong> And who approves it?</p>
+<p><strong>release-please:</strong> My main branch needs one approving review from a code owner, and my code owners are two Google teams. A pull request from outside also runs a check called <code>multi-approvers</code>, which wants two approvals from members of the <code>googlers</code> team, the GitHub team it counts as internal. The check’s README says it stops an insider from opening a pull request from a second, outside account and approving it with their own.</p>
+<p><strong>Me:</strong> Do my tests run straight away?</p>
+<p><strong>release-please:</strong> Not always. GitHub can hold workflow runs on a fork’s pull request until a maintainer with write access approves them, so on an outside pull request my <code>ci</code> workflow can sit at <em>action required</em> until one does.</p>
+<h3>What a pull request from outside has to clear</h3>
+<p><em>Check</em></p>
+<h3>cla/google</h3>
+<p>What it wants: A signed Google CLA</p>
+<p>Where the rule lives: The contributing guide; a required check on main</p>
+<h3>conventionalcommits.org</h3>
+<p>What it wants: A Conventional Commits title</p>
+<p>Where the rule lives: The contributing guide</p>
+<h3>Code owner review</h3>
+<p>What it wants: One approval from a team in <code>CODEOWNERS</code></p>
+<p>Where the rule lives: The repository’s branch settings</p>
+<h3>multi-approvers</h3>
+<p>What it wants: Two approvals from the <code>googlers</code> team</p>
+<p>Where the rule lives: A check run on outside pull requests</p>
+<h3>ci (lint, tests, docs)</h3>
+<p>What it wants: It can wait for a maintainer to approve the run</p>
+<p>Where the rule lives: GitHub’s rules for fork pull requests</p>
+<p>None of this is unusual for a company-run project, but it sets expectations. A fix from outside needs more than a passing test suite: it waits for people inside Google to look at it.</p>
+<p>I’ve started contributing to release-please myself. In December 2026 I opened <a href="https://github.com/googleapis/release-please/pull/3026">googleapis/release-please#3026</a>, a fix for a crash when release-please runs on a fork and GitHub hides a pull request the token can’t read. My second, <a href="https://github.com/googleapis/release-please/pull/3027">googleapis/release-please#3027</a>, fixes a TOML filter in <code>extra-files</code> that never matched. The filter, <code>$.package[?(@.name==&#x27;app&#x27;)].version</code>, picks the version of the package named <code>app</code> in a <code>uv.lock</code>, the lock file of Python’s uv package manager. Their story is for a later issue.</p>
+<p>The next time a pull request greets you with “I have created a release <em>beep</em> <em>boop</em>”, you’ll know that every line under it came from your own commits, and that it will wait for you.</p>
+<h2>Test yourself</h2>
+<p><strong>Q1 Since your last release, main has only chore: and docs: commits, and the project is Node.js. Why is there no release pull request?</strong></p>
+<p>Neither would show in the notes for <code>node</code>, so release-please opens no release pull request. (Java, Python and R would count <code>docs</code>, and php <code>chore</code>.)</p>
+<p><strong>Q2 You merged the release pull request. The GitHub release appeared, but the package never reached npm. What’s missing?</strong></p>
+<p>A publish step. release-please versions, tags and creates the release; publishing is a step you add, gated on <code>release_created</code>.</p>
+<p><strong>Q3 Main has one feat: and three fix: commits since 1.4.2. What version does the release pull request propose?</strong></p>
+<p><strong>1.5.0.</strong> The biggest change wins, and a feature is a minor bump. A <code>feat!:</code> among them would have made it 2.0.0.</p>
+<h2>Words from this issue</h2>
+<p><strong>release-please</strong><br>Google’s open-source release bot, run as a GitHub Action or a command-line tool.</p>
+<p><strong>Release pull request</strong><br>release-please’s standing pull request with the next version, the changelog entry and the file edits. Merging it is the release.</p>
+<p><strong>Conventional Commits</strong><br>A public convention for commit messages: a type, an optional scope in parentheses (as in <code>fix(parser):</code>), an optional <code>!</code> for a breaking change, a colon and a description.</p>
+<p><strong>SemVer</strong><br>Semantic Versioning: MAJOR.MINOR.PATCH, raised for breaking changes, features and fixes.</p>
+<p><strong>Releasable unit</strong><br>release-please’s term for a commit that can trigger a release. Its README names <code>feat</code>, <code>fix</code> and <code>deps</code>; its code counts a commit that would show in the notes: by default <code>feat</code>, <code>fix</code>, <code>perf</code> and <code>revert</code>, plus <code>deps</code> and <code>docs</code> in the release types for Java, Python and R (php is the exception: it counts <code>chore</code>).</p>
+<p><strong>deps</strong><br>The commit type for dependency updates, as in <code>deps: update yaml</code>.</p>
+<p><strong>Release type</strong><br>release-please’s per-language handler (its code calls it a strategy), which knows which files hold the version: <code>node</code>, <code>python</code>, <code>simple</code> and so on.</p>
+<p><strong>Component</strong><br>release-please’s name for one releasable package in a repository.</p>
+<p><strong>Manifest:</strong> <code>.release-please-manifest.json</code>: each folder’s last released version. Its partner, <code>release-please-config.json</code>, holds the settings.</p>
+<p><strong>extra-files</strong><br>A release-please setting listing more files whose version it should update.</p>
+<p><strong>autorelease: pending</strong><br>The label release-please puts on an open release pull request; <code>autorelease: tagged</code> replaces it after the release.</p>
+<p><strong>release_created</strong><br>An output of release-please-action, set when this run released the root package (<code>.</code>). Gate your publish steps on it.</p>
+<p><strong>Squash merge</strong><br>GitHub’s merge option that combines a pull request’s commits into one new commit on the base branch. release-please recommends it.</p>
+<p><strong>GitHub release</strong><br>GitHub’s page for a tag, with release notes and optional files.</p>
+<p><strong>GITHUB_TOKEN</strong><br>The token GitHub gives each workflow run. Events it causes start no new workflow runs.</p>
+<p><strong>Personal access token</strong><br>A GitHub token tied to a user account, stored as a secret, for when you want the pull requests and tags release-please makes to start workflows.</p>
+<p><strong>gh</strong><br>GitHub’s command-line tool, used here to list pull requests, runs and releases.</p>
+<p><strong>CLA</strong><br>Contributor License Agreement: the legal form Google asks contributors to sign before it accepts code.</p>
+<p><strong>Code owner</strong><br>A person or team listed in a repository’s <code>CODEOWNERS</code> file, whose review a branch rule can require.</p>
+<p><strong>Monorepo</strong><br>One repository holding several packages that are versioned and released separately.</p>
+<p><strong>Changeset</strong><br>In the changesets tool, a Markdown file naming the packages that changed, their bump types and a summary.</p>
+<h3>Sources and further reading</h3>
+<p><strong>release-please</strong><br><a href="https://github.com/googleapis/release-please">The README</a> (release pull requests, commit types, overrides, release types), <a href="https://github.com/googleapis/release-please/blob/main/docs/design.md">design notes</a> (the lifecycle, no database), <a href="https://github.com/googleapis/release-please/blob/main/docs/manifest-releaser.md">manifest releaser</a> (config, manifest, plugins, tag names) and <a href="https://github.com/googleapis/release-please/blob/main/docs/customizing.md">customizing</a> (versioning, labels, <code>extra-files</code>).</p>
+<p><strong>The action</strong><br><a href="https://github.com/googleapis/release-please-action">googleapis/release-please-action</a> (setup, inputs, outputs, tokens) and <a href="https://github.com/googleapis/release-please-action/releases/tag/v5.0.0">v5.0.0’s release notes</a>.</p>
+<p><strong>Who builds it</strong><br><a href="https://github.com/googleapis/release-please/blob/main/CONTRIBUTING.md">Contributing guide</a>, <a href="https://github.com/googleapis/release-please/blob/main/.github/sync-repo-settings.yaml">branch settings</a>, <a href="https://github.com/googleapis/release-please/blob/main/.github/CODEOWNERS">CODEOWNERS</a>, the <a href="https://github.com/abcxyz/actions/tree/main/.github/actions/multi-approvers">multi-approvers action</a>, and GitHub on <a href="https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/approving-workflow-runs-from-public-forks">approving workflow runs from forks</a>.</p>
+<p><strong>Who uses it</strong><br>yargs’s <a href="https://github.com/yargs/yargs/blob/main/.github/workflows/release-please.yml">release workflow</a> (with npm’s <a href="https://docs.npmjs.com/cli/v12/commands/npm-stage">staged publishing</a>) and google-cloud-node’s <a href="https://github.com/googleapis/google-cloud-node/blob/main/.release-please-manifest.json">manifest</a>.</p>
+<p><strong>The standards</strong><br><a href="https://www.conventionalcommits.org/en/v1.0.0/">Conventional Commits 1.0.0</a> and <a href="https://semver.org/">Semantic Versioning</a>.</p>
+<p><strong>The alternatives</strong><br><a href="https://semantic-release.org/">semantic-release</a>, <a href="https://changesets.dev/guide/getting-started">changesets</a> and <a href="https://github.com/changesets/action">its action</a>, <a href="https://github.com/release-it/release-it">release-it</a>, <a href="https://python-semantic-release.readthedocs.io/en/latest/api/commands.html">python-semantic-release’s commands</a>, <a href="https://goreleaser.com/quick-start/">GoReleaser’s quick start</a> and <a href="https://github.com/maimul/bump2v">bump2v</a>.</p>
+<p><strong>About this edition</strong><br>Checked against release-please 17.13.1 and release-please-action 5.0.4 in December 2026. The commits, versions and the <code>packages/api</code> and <code>packages/web</code> folders in the graphics and the quick start are examples.</p>
+</article>
+</body>
+</html>

@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Runner Job</title>
+<meta name="description" content="When my GitHub Actions minutes ran out, every CI run ended in one second and nothing new could merge. Here&#x27;s how I moved the whole CI onto a small ARM board and my Mac while GitHub still runs the show: the three-container crew, the caps that keep it from crowding the app the board already runs, a one-line switch, and the steps that went wrong.">
+<meta name="author" content="Maimul">
+<meta name="robots" content="noindex">
+<meta property="og:type" content="article">
+<meta property="og:title" content="The Runner Job">
+<meta property="og:description" content="When my GitHub Actions minutes ran out, every CI run ended in one second and nothing new could merge. Here&#x27;s how I moved the whole CI onto a small ARM board and my Mac while GitHub still runs the show: the three-container crew, the caps that keep it from crowding the app the board already runs, a one-line switch, and the steps that went wrong.">
+<meta property="article:published_time" content="2026-11-29">
+<meta property="article:tag" content="github-actions">
+<meta property="article:tag" content="self-hosted-runners">
+<meta property="article:tag" content="ci">
+<meta property="article:tag" content="docker">
+<meta property="article:tag" content="docker-compose">
+<meta property="article:tag" content="rootless-docker">
+<meta property="article:tag" content="arm64">
+<meta property="article:tag" content="home-lab">
+<style>body{max-width:700px;margin:2rem auto;padding:0 1rem;font:18px/1.6 Georgia,serif}img{max-width:100%;height:auto}pre{overflow-x:auto;background:#f4f4f4;padding:1rem}</style>
+</head>
+<body>
+<article>
+<h1>The Runner Job</h1>
+<p><em>When my GitHub Actions minutes ran out, every CI run ended in one second and nothing new could merge. Here&#x27;s how I moved the whole CI onto a small ARM board and my Mac while GitHub still runs the show: the three-container crew, the caps that keep it from crowding the app the board already runs, a one-line switch, and the steps that went wrong.</em></p>
+<figure><img src="https://maimul.github.io/blog/022-bring-your-own-runner/cover.png" alt="The Runner Job"></figure>
+<h3>TL;DR</h3>
+<p>A spent Actions budget, with GitHub’s <strong>stop usage</strong> setting on (no paid usage past the budget), makes GitHub refuse every job on its machines in about a second, with a note that sounds like a failed payment. I moved CI to my own machines: GitHub’s runner image beside a rootless Docker daemon (one that runs as an ordinary user), sharing one network namespace (one set of ports) so a job’s Postgres service sits on <code>localhost</code>. Hard caps keep CI from crowding out the app the board also runs. A repository variable sends jobs home; deleting it sends them back. GitHub still queues every job and shows every check, and it doesn’t bill self-hosted runners.</p>
+<h3>Related to</h3>
+<p>GitHub Actions · Self-hosted runners · Docker Compose · Rootless Docker · Docker-in-Docker · arm64 · Home lab</p>
+<h3>What you’ll learn</h3>
+<ol><li>Why a GitHub Actions job can end in one second, and what that billing note really means.</li><li>How a self-hosted runner works: who connects to whom, and how a job’s Postgres service ends up on <code>localhost</code>.</li><li>A capped, three-container Docker Compose setup for a runner on a shared machine, and the one-line <code>runs-on</code> switch.</li><li>The traps after the switch: an arm64-only failure, old pull requests on a stale merge commit, and a flaky home line.</li></ol>
+<h3>Who it’s for</h3>
+<p>Anyone whose private-repo CI hit the Actions minutes or a spending limit, and who has a Linux box, or a Mac with Docker, that is on anyway.</p>
+<p><strong>Level:</strong> intermediate. You’ve written a GitHub Actions workflow and a Docker Compose file.</p>
+<hr>
+<p>One night late in November, every CI run on every pull request in my GitHub organisation started ending in about one second. Nothing failed a test, because nothing ran one.</p>
+<p>The first job of each run carried the same note from GitHub, and the jobs after it were skipped: “The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the &#x27;Billing &amp; plans&#x27; section in your settings”.</p>
+<p>It reads like a declined card. It wasn’t. My plan included 2,000 free Actions minutes a month, and after those my organisation had a budget (US$1.50 here, as an example; yours will differ) with <strong>stop usage</strong> turned on, GitHub’s setting that blocks paid usage once the budget is spent. November had spent it, and that spent budget is the spending limit the note meant. I’d seen the same note once before, in October, for the same reason. Re-running a job didn’t help: GitHub refused it again a second later.</p>
+<p>A merge gate in my setup refuses any merge without green CI, so nothing new could merge until the minutes reset at the start of December. CI used about 80% of my minutes, and deploys the rest. CI was the part to move. These machines already ran one self-hosted runner, for an automated code review that only reads a pull request. CI would run the pull request’s code.</p>
+<p><strong>Could the machines I already own run these jobs, without changing a single check?</strong></p>
+<hr>
+<h3>Explain it simply: Same dispatcher, my own car</h3>
+<p>GitHub’s own machines are a taxi with the meter running: hit your limit and no more cars come. A self-hosted runner is your own car, signed up with the same dispatcher. GitHub still takes every booking and shows every trip, but your car has no meter. You pay for the fuel and the repairs instead.</p>
+<h3>The crew</h3>
+<ul><li><strong><strong>The inside man: runner</strong></strong> (no sudo): GitHub’s own runner program, so GitHub hands it jobs like any other. Carries <code>gh</code> (GitHub’s command-line tool), <code>psql</code> (the Postgres client), Chromium and build tools, but no power to spare: no Linux capabilities (the separate slices of root’s power), no Docker socket (the file that gives a program control of the host’s Docker). Ask it for sudo and it refuses: “The &quot;no new privileges&quot; flag is set, which prevents sudo from running as root.”</li><li><strong><strong>The muscle: dind</strong></strong> (privileged): Rootless Docker-in-Docker. Lifts the heavy things, the test database and the image builds, as an ordinary user, not root. Its container is the only one run <code>privileged</code>, with nearly all of root’s powers, so the daemon inside can build its own user namespace, where it is root inside but not on the host.</li><li><strong><strong>The cleaner: janitor</strong></strong> (every 6 h): Every six hours it clears what the jobs left behind: containers, images, volumes, build cache. Works on a quarter of a core.</li><li><strong><strong>The specialist: Chromium</strong></strong> (late hire): Playwright’s arm64 build, brought in after the first run for the docs check, the CI job that draws the docs’ Mermaid diagrams (diagrams written as text).</li></ul>
+<h3>By the numbers</h3>
+<ul><li>~80% of my Actions minutes went to CI, so CI was what had to move</li><li>2,000 free Actions minutes a month on my plan, then a budget with a hard stop</li><li>10 min for all six CI jobs, end to end, on my own two machines</li><li>3 GB the memory ceiling for the runner and dind, set from their measured peak, on a 15.6 GB board with no swap</li></ul>
+<h3>Correction</h3>
+<p>I first capped CI’s memory at 7 GB. Then I measured the board: no swap, and about 6 GB available with everything else running. A 7 GB cap could have pushed the board into the kernel’s OOM killer, which kills processes when memory runs out, with the app on it. I lowered it to 4 GB, which leaves about 2 GB spare at CI’s peak. Later that day I measured that peak over 30 minutes of CI from several repositories: the runner reached 1.1 GB on the board and 1.4 GB on the Mac, and <code>dind</code> 0.4 GB and 0.6 GB. So I cut the caps again, to 1.75 GB for the runner and 1.25 GB for <code>dind</code>: 3 GB in all. A job that needs more now runs out of memory inside CI’s own containers, not the app; a step killed there exits with code 137.</p>
+<hr>
+<h2>Why a job can end in one second</h2>
+<p>On GitHub’s own machines, a job in a private repository draws on your plan’s minutes. With stop usage on, a spent budget doesn’t slow anything down: GitHub just stops starting jobs.</p>
+<p>So my jobs never reached a machine, and a new card would have changed nothing. Three things would: raise the budget, wait for the reset, or run the job somewhere that isn’t on the meter. I picked the third.</p>
+<figure><img src="https://maimul.github.io/blog/022-bring-your-own-runner/medium/fig-1.png" alt="A pull request starts CI. GitHub queues a job that asks for a hosted ubuntu-24.04 machine. The Actions budget is all spent, with stop usage on, so the job is not started: it ends after about one second with nothing checked, and re-running it is refused again. The note on each run blames failed payments or the spending limit; it meant the budget was spent."></figure>
+<p><em><strong>The job never reaches a machine.</strong> GitHub doesn’t start it, so the check fails in about a second, and a re-run hits the same wall until the budget has room again.</em></p>
+<h2>GitHub keeps the plan. My machines do the work.</h2>
+<p>A <strong>runner</strong> is the program that executes a job: it checks out the code and runs each step. GitHub’s hosted runners run that program on fresh virtual machines in its datacentres. A <strong>self-hosted runner</strong> is the same open-source program on a machine you own, and GitHub’s billing page lists it as usage that remains free.</p>
+<p>Here’s what surprised me: GitHub still does everything you look at. It reads the workflow, queues the jobs, and shows every check with its tick or cross and full log on the pull request. Only the machine changes, and the job page names it: <code>pi-ci</code> or <code>mac-ci</code>, the names I gave my two runners. I still had to check that a green tick on GitHub had really run on the board at home. It had.</p>
+<p>The runner does the calling. It connects out to GitHub for jobs, and GitHub’s docs list outbound HTTPS on port 443 as its network requirement. My compose file publishes no ports at all. Jobs find runners by <strong>label</strong>: <code>runs-on: [self-hosted, ci]</code> matches any runner with all of those labels. Both of mine show <code>self-hosted, Linux, ARM64, ci</code>: the runner gets the first three automatically when it registers, and <code>ci</code> is mine. GitHub gives each job to whichever runner is free.</p>
+<p>The trick that let my test steps run unchanged is the database. My test job starts Postgres as a <strong>service container</strong>, GitHub Actions’ name for a container a job starts beside itself, on port 5432, and the tests connect to <code>localhost:5432</code>, as on GitHub’s machines. Here the runner’s Docker is a separate container, <code>dind</code> (Docker-in-Docker), so Postgres starts inside it. Compose’s <code>network_mode: &quot;service:dind&quot;</code> puts the runner in <code>dind</code>’s <strong>network namespace</strong>, its private set of interfaces and ports, so the two share one <code>localhost</code>. Each runner-and-<code>dind</code> pair has its own namespace, so two pairs on one host could both use 5432.</p>
+<blockquote>“Everything you look at stays on GitHub. Only the machine that does the work moved home.”</blockquote>
+<figure><img src="https://maimul.github.io/blog/022-bring-your-own-runner/medium/fig-2.png" alt="GitHub holds the workflow file, the job queue and the checks on the pull request. On my board, the runner container connects out to GitHub over HTTPS 443 to ask for work, receives the job, and streams logs and the result back. The runner shares the dind container&#x27;s network namespace, so it reaches the rootless Docker daemon on localhost:2375 and the Postgres service, published inside dind, on localhost:5432. A janitor in the same namespace prunes dind every 6 hours. Nothing is published on the home network."></figure>
+<p><em><strong>Every connection across the gap starts from my side.</strong> The runner asks GitHub for work, so the home network publishes nothing. Inside the box, the runner borrows <code>dind</code>’s network namespace, which puts the Docker API and the Postgres service on its <code>localhost</code>, as on GitHub’s machines.</em></p>
+<h2>Three containers, one switch, three red X’s</h2>
+<p>The plan was short: build the crew, cap it, flip one variable, watch the checks go green. Here it is as I ran it, with the steps that went wrong marked. The beats under it have the details and a lesson each.</p>
+<p>The plan <em>as run, late November</em></p>
+<ol><li>✓ Build the crew: GitHub’s runner image, a rootless Docker daemon, a janitor.</li><li>✓ Cap them so CI can’t take over the board (after one correction).</li><li>✓ Merge the <code>runs-on</code> change, then set a repository variable to send the jobs home.</li><li>✗ Run the whole CI on arm64. <strong>The docs check couldn’t get a browser.</strong></li><li>✗ Bring the open pull requests along. <strong>Their merge commits still asked for GitHub’s machines.</strong></li><li>✗ First run on the main branch. <strong>npm timed out on my home line.</strong></li><li>✓ Keep a getaway: deleting the variable sends the jobs back to GitHub.</li></ol>
+<h2>The red X’s, one by one</h2>
+<p><strong>Clean-up · dead end:</strong> For the janitor, I first wrote one <code>docker system prune --volumes</code> with an <code>until</code> filter. Docker refused the combination, so volumes got their own <code>docker volume prune -af</code>.</p>
+<p><strong>Lesson:</strong> In Docker’s docs, the <code>until</code> filter covers containers, images and networks, and volume prune takes only label filters.</p>
+<p><strong>Caps · the clue:</strong> I set CI’s memory cap at 7 GB, then measured the board’s free memory: no swap, about 6 GB available. The cap became 4 GB (see the Correction).</p>
+<p><strong>Lesson:</strong> Size a cap from what is free now, not from what the box has.</p>
+<p><strong>Run 1 · went wrong:</strong> Every job went green except the docs check, which renders Mermaid diagrams with <code>mermaid-cli</code>. That drives Chrome through Puppeteer, a Node library that downloads its own browser when it is installed. The job’s cache step restored the tools and browser that GitHub’s x64 machines had saved, because its key named the operating system but not the CPU architecture. So nothing was installed, and Puppeteer found no arm64 browser. An automated code review on the pull request had flagged Puppeteer as a risk before I got to it.</p>
+<p><strong>Lesson:</strong> Put <code>runner.arch</code> in any cache key that holds binaries.</p>
+<p><strong>Run 2 · back on plan:</strong> I baked in Playwright’s arm64 build of Chromium, the open-source browser Chrome is built on. Playwright is another browser-automation library that installs its own browser builds (Method, step 2). All six jobs went green in just under 10 minutes, split across the board and the Mac. My Actions usage for the day didn’t move.</p>
+<p><strong>Old PRs · went wrong:</strong> Older pull requests kept failing in one second. When a pull request starts a run, GitHub uses a test merge of the branch into its base, which it calls the <strong>merge commit</strong>, kept at <code>refs/pull/N/merge</code>. Theirs predated the <code>runs-on</code> change and still said <code>ubuntu-24.04</code>, and re-running reused that same commit. Closing and reopening the PR made GitHub build a fresh one.</p>
+<p><strong>Lesson:</strong> A pull request runs the workflow in its test merge, not today’s.</p>
+<p><strong>Reopen · the clue:</strong> I reopened four pull requests within about a minute of merging the <code>runs-on</code> change. Two went home. Two still asked for <code>ubuntu-24.04</code>, although GitHub showed them as mergeable: their merge commits hadn’t caught up. Once each merge commit had the new base as a parent, a second reopen sent them home.</p>
+<p><strong>Lesson:</strong> Mergeable doesn’t mean fresh. Check the labels a run asked for (Method, step 7).</p>
+<p><strong>On main · went wrong:</strong> One job on the board failed about 13 seconds into installing a web app’s packages: <code>npm error code ETIMEDOUT</code>, <code>npm error network read ETIMEDOUT</code>. A home broadband hiccup. <code>gh run rerun RUN_ID --failed</code> re-ran just that job, and it went green.</p>
+<p><strong>Lesson:</strong> A datacentre hides network flakes; a home line doesn’t.</p>
+<p><strong>The Mac · cleared:</strong> The same review asked whether service containers would work on the Mac, since GitHub supports them only on Linux runners. They do: Docker Desktop runs Linux containers, and <code>uname -sm</code> in the Mac’s runner says <code>Linux aarch64</code> (aarch64 is Linux’s name for arm64).</p>
+<p><strong>Lesson:</strong> A runner inside Docker Desktop is a Linux runner.</p>
+<h2>Eight steps from a spare box to green checks</h2>
+<p>Steps 1 to 5 set up the runner’s machine (mine: an Orange Pi 6 Plus on Ubuntu 24.04 arm64, and my Mac with Docker Desktop as a backup), with the files from steps 2 to 5 in one folder such as <code>/opt/ci-runner</code>. Step 5 starts the runner, on the Mac itself or on the board over SSH. That machine needs Docker with Compose already installed (Docker Desktop on a Mac). Replace <code>your-org</code>, <code>OWNER/REPO</code> and <code>pi-server</code> (an SSH login on the board that can write to <code>/opt/ci-runner</code> and run Docker) with your own names. The one-second job graphic above is the before and Who calls whom is the after; these steps take you from one to the other.</p>
+<h3>1. Check the box before you change it</h3>
+<p>Rootless Docker needs unprivileged user namespaces, the Linux feature that lets an ordinary user be root inside a container without being root on the host. The first three lines show whether you have them: the kernel, its user-namespace limit, and the AppArmor setting (AppArmor is a Linux security module) that can restrict them. The rest show the room you’ll share. A <code>max_user_namespaces</code> of 0 means no user namespaces, and rootless Docker won’t start until you raise it. Ubuntu 24.04 and later restrict them by default through that AppArmor setting. <a href="https://docs.docker.com/engine/security/rootless/troubleshoot/">Docker’s rootless troubleshooting page</a> gives the fix for each. An <code>n/a</code> on the AppArmor line means your kernel has no such setting. These are Linux commands: on a Mac, Docker Desktop runs the containers in its own Linux virtual machine, and its <a href="https://docs.docker.com/desktop/settings-and-maintenance/settings/">VM resources settings</a> set the CPUs and memory they share.</p>
+<p>Read the memory line twice. My board has 12 cores and 15.6 GB with no swap, and 9.6 GB was already in use by the app, its monitoring and a desktop session. The 6 GB left decided every cap in step 4.</p>
+<p><strong>the box, over SSH:</strong> Kernel, user namespaces, cores, memory, disk</p>
+<pre>uname -r
+cat /proc/sys/user/max_user_namespaces
+cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2&gt;/dev/null || echo n/a
+nproc
+free -m
+df -h /</pre>
+<h3>2. Build the inside man</h3>
+<p>Start from GitHub’s own runner image, pinned. It has the runner and the Docker CLI, but not all of GitHub’s hosted Ubuntu. My CI also needed <code>gh</code>, the Postgres client, <code>build-essential</code> (to compile Python packages that have no arm64 wheel, pip’s ready-built package), <code>zstd</code> (for <code>actions/cache</code>), <code>procps</code> (<code>pgrep</code>) and <code>shellcheck</code> (a checker for shell scripts).</p>
+<p>The Chromium block is the Run 1 fix: Playwright’s arm64 build, linked at a fixed path (<code>chromium-ci</code> is my name for it), so Puppeteer never downloads its own. CI never needs root: <code>setup-python</code> and <code>setup-node</code> install into the runner’s own tool cache. The base image still gives its Linux user <code>runner</code> passwordless sudo; the compose file’s <code>no-new-privileges</code> (step 4), Docker’s security option that stops any process in the container from gaining privileges, is what refuses it.</p>
+<h3>Dockerfile</h3>
+<pre>FROM ghcr.io/actions/actions-runner:2.338.2
+
+USER root
+# gh comes from GitHub&#x27;s own apt repository.
+RUN set -eux; \
+    install -d -m 0755 /etc/apt/keyrings; \
+    curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+      -o /etc/apt/keyrings/githubcli-archive-keyring.gpg; \
+    chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg; \
+    echo &quot;deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main&quot; \
+      &gt; /etc/apt/sources.list.d/github-cli.list; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+      gh postgresql-client build-essential zstd procps shellcheck; \
+    rm -rf /var/lib/apt/lists/*
+
+# Puppeteer found no arm64 browser (its cache came from x64):
+# use Playwright&#x27;s Chromium, at a fixed path.
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+RUN set -eux; \
+    PATH=&quot;/home/runner/externals/node24/bin:$PATH&quot; \
+      npx -y playwright@1.65.1 install --with-deps --no-shell chromium; \
+    chrome=&quot;$(find /opt/ms-playwright -type f -name chrome -path &#x27;*/chromium-*&#x27; | head -1)&quot;; \
+    test -x &quot;$chrome&quot;; \
+    ln -s &quot;$chrome&quot; /usr/local/bin/chromium-ci; \
+    rm -rf /var/lib/apt/lists/* /root/.npm
+ENV PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/chromium-ci \
+    PUPPETEER_SKIP_DOWNLOAD=true
+
+# The base image gives runner passwordless sudo;
+# no-new-privileges in compose.yml refuses it.
+RUN install -d -o runner -g runner /home/runner/state
+
+COPY --chown=runner:runner --chmod=0755 entrypoint.sh \
+     /home/runner/entrypoint.sh
+USER runner
+WORKDIR /home/runner
+ENTRYPOINT [&quot;/home/runner/entrypoint.sh&quot;]</pre>
+<h3>3. Give the jobs their own Docker</h3>
+<p>Jobs never touch the host’s Docker. Their daemon runs as the image’s unprivileged user, named <code>rootless</code>, so every container a job starts lives in that user’s namespace, never as root on the host. Docker’s image page calls running the container <code>privileged</code> the simplest way to set that up. Rootless needs less than <code>privileged</code> grants, but how to grant only that varies by host. <code>daemon.json</code> caps the build cache at 8 GB and rotates logs.</p>
+<h3>Dockerfile.dind</h3>
+<pre>FROM docker:29.10.1-dind-rootless
+COPY --chown=rootless:rootless daemon.json \
+     /home/rootless/.config/docker/daemon.json</pre>
+<h3>daemon.json</h3>
+<pre>{
+  &quot;builder&quot;: {
+    &quot;gc&quot;: {
+      &quot;enabled&quot;: true,
+      &quot;defaultKeepStorage&quot;: &quot;8GB&quot;
+    }
+  },
+  &quot;log-driver&quot;: &quot;json-file&quot;,
+  &quot;log-opts&quot;: {
+    &quot;max-size&quot;: &quot;10m&quot;,
+    &quot;max-file&quot;: &quot;2&quot;
+  }
+}</pre>
+<h3>4. Write the compose file, caps first</h3>
+<p>The YAML anchor <code>&amp;low-priority</code>, pulled into each service with <code>&lt;&lt;: *low-priority</code>, gives every service a restart policy, a quarter of the default CPU weight and <code>no-new-privileges</code>; only <code>dind</code> drops the last, with <code>security_opt: []</code>. The runner drops every Linux capability and gets no host folders and no Docker socket. Its only Docker is <code>dind</code>, over <code>localhost</code>. <code>ORG</code>, <code>REG_TOKEN</code>, <code>RUNNER_LABELS</code> and <code>CACHE_LIMIT_MB</code> are my entrypoint’s own settings; <code>DOCKER_HOST</code> and <code>DOCKER_TLS_CERTDIR</code> are Docker’s. Size the <code>cpus</code> and <code>mem_limit</code> lines from what step 1 showed you, not from mine: The caps, below, shows how I got them.</p>
+<p><code>DOCKER_TLS_CERTDIR: &quot;&quot;</code> serves <code>dind</code>’s API on plain TCP port 2375, with no authentication. It is published on no host port, so nothing on the LAN can reach it. The janitor prunes every 21,600 seconds: six hours.</p>
+<h3>compose.yml</h3>
+<pre>name: ci-runner
+
+x-caps: &amp;low-priority
+  restart: unless-stopped
+  cpu_shares: 256        # a quarter of the default 1024
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  dind:
+    &lt;&lt;: *low-priority
+    build:
+      context: .
+      dockerfile: Dockerfile.dind
+    privileged: true     # rootless dind needs it
+    security_opt: []
+    environment:
+      DOCKER_TLS_CERTDIR: &quot;&quot;
+    volumes:
+      - dind-data:/home/rootless/.local/share/docker
+    cpus: 3
+    mem_limit: 1536m
+    pids_limit: 8192
+
+  runner:
+    &lt;&lt;: *low-priority
+    build: .
+    depends_on: [dind]
+    network_mode: &quot;service:dind&quot;   # the trick
+    environment:
+      ORG: your-org
+      RUNNER_NAME: ${RUNNER_NAME:-mac-ci}
+      RUNNER_LABELS: ci
+      DOCKER_HOST: tcp://localhost:2375
+      CACHE_LIMIT_MB: &quot;4096&quot;
+      REG_TOKEN: ${REG_TOKEN:-}      # first start only
+    volumes:
+      - state:/home/runner/state
+    cap_drop: [ALL]
+    cpus: 4
+    mem_limit: 2560m
+    pids_limit: 4096
+
+  janitor:
+    &lt;&lt;: *low-priority
+    image: docker:29.10.1-cli
+    depends_on: [dind]
+    network_mode: &quot;service:dind&quot;
+    environment:
+      DOCKER_HOST: tcp://localhost:2375
+    entrypoint: [&quot;/bin/sh&quot;, &quot;-c&quot;]
+    command:
+      - |
+        while true; do
+          sleep 21600
+          docker system prune -af --filter until=24h || true
+          docker volume prune -af || true
+          docker builder prune -af --filter until=72h || true
+        done
+    cap_drop: [ALL]
+    cpus: 0.25
+    mem_limit: 128m
+
+volumes:
+  state:
+  dind-data:</pre>
+<h3>5. Register once, with a short-lived token</h3>
+<p>Registration tokens expire after an hour, so never store one. The entrypoint registers on the first start and keeps the three registration files in the <code>state</code> volume, so restarts and rebuilds need no new token. Once an hour, with no job running, it empties the pip and npm caches if they pass 4 GB.</p>
+<p>These commands register an organisation runner, which can take jobs from many repositories in the organisation, and minting its token needs <code>gh</code> with the <code>admin:org</code> scope. For a repository under a personal account, add a repository runner instead: set <code>ORG</code> to <code>OWNER/REPO</code>, so the entrypoint’s <code>--url</code> points at the repository, and use <code>repos/OWNER/REPO/actions/runners</code> in place of <code>orgs/your-org/actions/runners</code> in every token call on this page, with gh’s <code>repo</code> scope. GitHub’s <a href="https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/add-runners">guide to adding runners</a> covers the rest. On the board, the token goes over SSH on standard input, never on the SSH command line.</p>
+<h3>entrypoint.sh</h3>
+<pre>#!/usr/bin/env bash
+set -euo pipefail
+STATE=/home/runner/state
+FILES=(.runner .credentials .credentials_rsaparams)
+cd /home/runner
+
+if [ -f &quot;$STATE/.runner&quot; ]; then
+  for f in &quot;${FILES[@]}&quot;; do cp &quot;$STATE/$f&quot; .; done
+else
+  : &quot;${REG_TOKEN:?first start needs REG_TOKEN}&quot;
+  ./config.sh --unattended --replace \
+    --url &quot;https://github.com/${ORG}&quot; \
+    --token &quot;$REG_TOKEN&quot; \
+    --name &quot;$RUNNER_NAME&quot; \
+    --labels &quot;${RUNNER_LABELS:-ci}&quot;
+  for f in &quot;${FILES[@]}&quot;; do cp &quot;$f&quot; &quot;$STATE/&quot;; done
+fi
+
+limit_kb=$(( ${CACHE_LIMIT_MB:-4096} * 1024 ))
+(
+  set +e  # a missing cache folder must not end the loop
+  while sleep 3600; do
+    pgrep -f Runner.Worker &gt;/dev/null &amp;&amp; continue
+    used=$(du -sk /home/runner/.cache /home/runner/.npm 2&gt;/dev/null \
+      | awk &#x27;{s+=$1} END {print s+0}&#x27;)
+    if [ &quot;$used&quot; -gt &quot;$limit_kb&quot; ]; then
+      rm -rf /home/runner/.cache/pip /home/runner/.npm/_cacache
+    fi
+  done
+) &amp;
+
+exec ./run.sh</pre>
+<p><strong>Mac, in the folder:</strong> Start the backup runner on the Mac</p>
+<pre>export RUNNER_NAME=mac-ci
+REG_TOKEN=&quot;$(gh api -X POST orgs/your-org/actions/runners/registration-token --jq .token)&quot;
+export REG_TOKEN
+docker compose up -d --build</pre>
+<p><strong>Mac, in the folder:</strong> Copy the five files to the board</p>
+<pre>ssh pi-server &quot;mkdir -p /opt/ci-runner&quot;
+scp Dockerfile Dockerfile.dind daemon.json entrypoint.sh compose.yml pi-server:/opt/ci-runner/</pre>
+<p><strong>Mac, in the folder:</strong> Start the board’s runner, token over stdin</p>
+<pre>gh api -X POST orgs/your-org/actions/runners/registration-token --jq .token |
+  ssh pi-server &quot;cd /opt/ci-runner &amp;&amp; read -r REG_TOKEN &amp;&amp; export REG_TOKEN RUNNER_NAME=pi-ci &amp;&amp; docker compose up -d --build&quot;</pre>
+<h3>6. Flip the switch</h3>
+<p>One line per job. <code>vars</code>, GitHub Actions’ context for configuration variables, holds yours, and <code>CI_RUNNER</code> is my own name for this one. When it is set, <code>fromJSON</code>, an Actions expression function, turns its text into the label list <code>runs-on</code> wants; when it isn’t, <code>||</code> falls back to the hosted machine. The fallback must be JSON too, hence the nested quotes. One job builds an arm64 image and falls back to <code>ubuntu-24.04-arm</code>, so it gets its own variable, <code>CI_RUNNER_ARM</code>, read the same way.</p>
+<p>Use repository variables: on my plan a private repository couldn’t read organisation ones, and GitHub’s docs say so for GitHub Free.</p>
+<h3>.github/workflows/ci.yml, in every job</h3>
+<pre>jobs:
+  test:
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || &#x27;&quot;ubuntu-24.04&quot;&#x27;) }}</pre>
+<p><strong>anywhere with gh, in the repo:</strong> Send the jobs home</p>
+<pre>gh variable set CI_RUNNER --body &#x27;[&quot;self-hosted&quot;,&quot;ci&quot;]&#x27;
+# the arm64 image job too, if you have one:
+gh variable set CI_RUNNER_ARM --body &#x27;[&quot;self-hosted&quot;,&quot;ci&quot;]&#x27;</pre>
+<p><strong>anywhere with gh, in the repo:</strong> Send them back to GitHub’s machines</p>
+<pre>gh variable delete CI_RUNNER
+gh variable delete CI_RUNNER_ARM   # if you set it</pre>
+<h3>7. Check where the jobs really ran</h3>
+<p>All three containers should be up, and any job page should name <code>pi-ci</code> or <code>mac-ci</code>. To see where a run was sent, check its labels: <code>[&quot;self-hosted&quot;,&quot;ci&quot;]</code> means the switch took, and <code>[&quot;ubuntu-24.04&quot;]</code> means the run used an older workflow or found no variable: check <code>gh variable list</code>, then close and reopen the PR.</p>
+<p>Then check the runner is Linux on arm64, and watch disk inside <code>dind</code> and free memory on the host. The janitor carries a Docker client already pointed at <code>dind</code>, so ask through it.</p>
+<p><strong>the box, in the folder:</strong> Three containers, all up</p>
+<pre>docker compose ps --format &#x27;{{.Name}} {{.Status}}&#x27;</pre>
+<p><strong>anywhere with gh:</strong> The labels each job of a run asked for</p>
+<pre>gh api repos/OWNER/REPO/actions/runs/RUN_ID/jobs --jq &#x27;.jobs[].labels&#x27;</pre>
+<p><strong>the box, in the folder:</strong> A Linux arm64 runner prints Linux aarch64</p>
+<pre>docker compose exec runner uname -sm</pre>
+<p><strong>the box, in the folder:</strong> Disk used inside dind, then the host’s memory</p>
+<pre>docker compose exec janitor docker system df
+free -m</pre>
+<h3>8. Keep the getaway ready</h3>
+<p>Every heist needs a way out. Delete the variable first (and <code>CI_RUNNER_ARM</code>, if you set it), or CI waits for a runner that isn’t coming; after 24 hours in the queue, a job fails. Then remove the runner and the containers.</p>
+<p>I kept the way back manual on purpose: an automatic fallback to GitHub’s machines would spend exactly the minutes this saves.</p>
+<p><strong>the runner’s machine, in the folder, with gh:</strong> Back to GitHub, then retire the runner</p>
+<pre>gh variable delete CI_RUNNER --repo OWNER/REPO
+gh variable delete CI_RUNNER_ARM --repo OWNER/REPO   # if set
+docker compose exec runner ./config.sh remove \
+  --token &quot;$(gh api -X POST orgs/your-org/actions/runners/remove-token --jq .token)&quot;
+docker compose down -v</pre>
+<h2>A ceiling for the board, so CI can’t eat the app’s lunch</h2>
+<p>The board also runs a small k3s (lightweight Kubernetes) cluster with an app I work on, so the caps are the point. <code>cpus</code> is a hard ceiling: 4 cores for the runner, 3 for <code>dind</code>, 0.25 of a core for the janitor. CI can never use more than 7.25 of the 12. <code>cpu_shares: 256</code> is a quarter of Docker’s default weight of 1024, and Docker’s docs say weights only count when the CPU is contended, so the ceiling is the real guarantee.</p>
+<p>Memory is the tight one, because there is no swap. The runner gets 2.5 GB, <code>dind</code> (the test database and image builds) 1.5 GB, the janitor 128 MB, leaving about 2 GB spare at CI’s peak. These are the caps the files on this page set; later that day I cut them to 1.75 GB and 1.25 GB from a measured peak (see the Correction). <code>pids_limit</code> caps how many processes the runner and <code>dind</code> can start.</p>
+<p>Docker has no per-volume disk quota, so clean-up is the bound: the 8 GB build cache, the janitor, the runner’s trim of its pip and npm caches past 4 GB, and <code>actions/checkout</code> cleaning the workspace on every job.</p>
+<figure><img src="https://maimul.github.io/blog/022-bring-your-own-runner/medium/fig-3.png" alt="Two bars. CPU, 12 cores: the runner is capped at 4, dind at 3 and the janitor at 0.25, so 4.75 cores are always out of CI&#x27;s reach. Memory, 15.6 GB with no swap: the app, its monitoring and a desktop used 9.6 GB, leaving about 6 GB available. CI&#x27;s caps add about 4.1 GB (runner 2.5, dind 1.5, janitor 128 MB), leaving about 2 GB spare. The first cap of 7 GB would have run past the end of memory."></figure>
+<p><em><strong>Draw the caps before you trust them.</strong> On the CPU bar, 4.75 cores always stay out of CI’s reach. The memory bar is the one that bites: with no swap, my first 7 GB cap (the red bracket) ran past the end of the board’s memory. At 4 GB, CI tops out with about 2 GB to spare.</em></p>
+<h2>What keeps a job in, and what doesn’t</h2>
+<p>The code-review runner only ever read a pull request. CI runs its code: <code>npm ci</code> and <code>pip install</code> run package install scripts, and the tests run whatever the PR changed. So the question is how far that code can reach.</p>
+<h3>What contains a job</h3>
+<ul><li>An unprivileged user, every capability dropped, and <code>no-new-privileges</code>, which makes sudo refuse to run.</li><li>No host folders mounted and no Docker socket. Jobs get Docker only from the rootless daemon in its own container.</li><li>Workflows from fork pull requests are off for my organisation’s private repositories.</li><li>The runners serve no public repositories.</li></ul>
+<h3>What doesn’t</h3>
+<ul><li>Jobs share the host’s kernel, so a kernel escape would reach the host.</li><li>The <code>dind</code> container itself is privileged.</li><li>A job can open connections to anything the host can reach on its network.</li><li>A dependency-update pull request runs the install scripts of the packages it updates.</li></ul>
+<p>I made that trade for a board with no customer data on it, and only for private repositories. GitHub’s own advice is blunt: self-hosted runners should almost never be used for public repositories, because anyone can open a pull request against one. If your box holds customer data, the same two lists add up differently.</p>
+<p>The jobs that ended in one second now take nine minutes, end to end. That’s a lot longer than one second. But these nine minutes check something, and GitHub bills none of them.</p>
+<h2>CI stopped, or the move went sideways: check these in order</h2>
+<h3>1. Every job ends in about a second</h3>
+<p>A note about failed payments or the spending limit can mean a spent budget with stop usage on. Check Billing &amp; plans. Re-running won’t help: raise the budget, wait for the reset, or move the jobs.</p>
+<h3>2. Jobs sit in Queued</h3>
+<p>No runner with all the labels the job asked for is online and free. Check the containers are up. A job queued for 24 hours fails; deleting the variable sends new runs back to GitHub.</p>
+<pre>docker compose ps --format &#x27;{{.Name}} {{.Status}}&#x27;</pre>
+<h3>3. An old PR still asks for GitHub’s machine</h3>
+<p>Its merge commit predates the <code>runs-on</code> change. Close and reopen it, or merge the base branch in. Right after merging the change, a reopen can still get a stale merge commit: its first parent (the first hash <code>git log</code> prints) should match the base branch’s latest commit.</p>
+<pre>gh api repos/OWNER/REPO/actions/runs/RUN_ID/jobs --jq &#x27;.jobs[].labels&#x27;
+git fetch origin main
+git fetch origin pull/N/merge
+git log -1 --format=%P FETCH_HEAD
+git rev-parse origin/main</pre>
+<h3>4. Tests can’t reach localhost:5432</h3>
+<p>The runner must share the daemon’s network namespace and point its Docker there.</p>
+<pre>network_mode: &quot;service:dind&quot;
+DOCKER_HOST: tcp://localhost:2375</pre>
+<h3>5. Puppeteer finds no browser on arm64</h3>
+<p>Check the cache key first: a key without <code>${{ runner.arch }}</code> hands an arm64 runner the x64 browser. Then bake Playwright’s Chromium into the runner image (Method, step 2) and point Puppeteer at it.</p>
+<pre>PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/chromium-ci
+PUPPETEER_SKIP_DOWNLOAD=true</pre>
+<h3>6. npm error code ETIMEDOUT</h3>
+<p>Probably your home line, not your code. Re-run only the failed job.</p>
+<pre>gh run rerun RUN_ID --failed</pre>
+<h3>7. A job dies with exit code 137</h3>
+<p>It hit its container’s memory cap. Check what the host has free, and its swap, before you raise <code>mem_limit</code>.</p>
+<pre>free -m</pre>
+<h3>8. sudo refuses to run</h3>
+<p>“The &quot;no new privileges&quot; flag is set, which prevents sudo from running as root.” That’s the design working. Use the <code>setup-*</code> actions, or add the package to the image.</p>
+<h3>9. A private repo can’t see an organisation variable</h3>
+<p>On GitHub Free it can’t. Set a repository variable instead.</p>
+<h3>Key takeaways</h3>
+<ol><li><strong>Only the machine moves.</strong> GitHub still queues, shows and logs every check. A self-hosted runner changes where the job runs, and nothing your reviewers see.</li><li><strong>Cap from what’s free, not what’s fitted.</strong> Measure available memory and swap on a shared box before you set a single limit.</li><li><strong>Keep the switch in a variable.</strong> Each job’s <code>runs-on</code> line reads it, so setting or deleting it sends CI home or back. A pull request follows the workflow in its own merge commit.</li></ol>
+<h2>Where other setups get harder</h2>
+<h3>Public repositories</h3>
+<p>Don’t. Anyone can open a pull request on a public repository, and on a self-hosted runner that pull request runs on your machine.</p>
+<h3>A laptop as a runner</h3>
+<p>It only works while it’s awake. Mine is the backup: both runners carry <code>ci</code>, jobs go to whichever is free, and the board is always on.</p>
+<h3>Docker’s plain TCP API</h3>
+<p>Docker 29 warns that a later release will refuse an API on plain TCP. If you run it that way, switch <code>dind</code> to TLS (<code>DOCKER_TLS_CERTDIR</code>) before you upgrade past 29.10, and give the runner the client certificate.</p>
+<h3>Several repositories on one runner</h3>
+<p>GitHub’s hosted runners start every job on a fresh machine; yours is reused. The next day, one repository’s <code>pip install</code>, kept in the runner’s tool cache by <code>setup-python</code>, broke another repository’s tests, and a container a failed job left in <code>dind</code> made the next job’s <code>docker run --name</code> fail. The runner can run a script before every job, named in its <code>ACTIONS_RUNNER_HOOK_JOB_STARTED</code> variable. Mine deletes the tool cache’s Python installs and removes the containers, networks and volumes left in that runner’s <code>dind</code>.</p>
+<h3>Not everything has to move</h3>
+<p>My deploys stayed on GitHub’s machines on purpose, and still use minutes.</p>
+<h2>Questions for the crew</h2>
+<p><strong>Q1 Every job is refused in a second with the billing note. Why doesn’t re-running one help?</strong></p>
+<p>The budget is still spent, so GitHub refuses the re-run a second later too. Raise the budget, wait for the reset, or send the job to a self-hosted runner.</p>
+<p><strong>Q2 Postgres runs inside dind, a different container. Why can the runner’s tests reach it on localhost:5432?</strong></p>
+<p>The runner shares <code>dind</code>’s network namespace (<code>network_mode: &quot;service:dind&quot;</code>), and the job’s Postgres service maps port 5432 into that namespace, so both see the same <code>localhost</code>.</p>
+<p><strong>Q3 The runs-on change is merged and the variable is set, but an old pull request still asks for ubuntu-24.04. Why?</strong></p>
+<p>Its merge commit predates the change, and a re-run reuses that commit. Close and reopen the pull request, or merge the base branch in, so GitHub builds a fresh one.</p>
+<h2>Words from this issue</h2>
+<p><strong>stop usage</strong><br>GitHub’s budget setting that blocks paid usage once the budget is spent.</p>
+<p><strong>runner</strong><br>The GitHub Actions program that executes a job.</p>
+<p><strong>self-hosted runner</strong><br>The same program on a machine you own.</p>
+<p><strong>label</strong><br>A tag on a runner. A job goes to a runner with every label in its <code>runs-on</code>.</p>
+<p><strong>service container</strong><br>A container a job starts beside itself, such as a test database.</p>
+<p><strong>dind</strong><br>Docker-in-Docker: a Docker daemon inside a container.</p>
+<p><strong>rootless Docker</strong><br>A Docker daemon running as an ordinary user, its containers in that user’s namespace.</p>
+<p><strong>user namespace</strong><br>A Linux feature that lets an ordinary user be root inside it without being root on the host.</p>
+<p><strong>Linux capability</strong><br>One slice of root’s power (binding low ports, changing file owners and so on) that Linux grants on its own.</p>
+<p><strong>privileged</strong><br>Docker’s flag that gives a container nearly all of root’s powers on the host.</p>
+<p><strong>network namespace</strong><br>A private set of interfaces and ports. Containers sharing one share <code>localhost</code>.</p>
+<p><strong>merge commit</strong><br>GitHub’s test merge of a pull request into its base, at <code>refs/pull/N/merge</code>.</p>
+<p><strong>cpus, cpu_shares</strong><br>A container’s CPU ceiling, and its relative weight (default 1024).</p>
+<p><strong>exit code 137</strong><br>Killed with SIGKILL (128 + 9), as a memory cap does to a process that hits it.</p>
+<h3>Sources and further reading</h3>
+<p><strong>Self-hosted runners</strong><br><a href="https://docs.github.com/en/actions/concepts/runners/self-hosted-runners">Concepts</a> and <a href="https://docs.github.com/en/actions/reference/runners/self-hosted-runners">reference</a>: outbound HTTPS on 443, labels, the 24-hour queue. <a href="https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/use-in-a-workflow">Default labels</a>.</p>
+<p><strong>Billing</strong><br><a href="https://docs.github.com/en/billing/concepts/product-billing/github-actions">GitHub Actions billing</a>: self-hosted usage remains free. <a href="https://docs.github.com/en/billing/concepts/budgets-and-alerts">Budgets</a>: stopping usage at the budget.</p>
+<p><strong>The switch</strong><br><a href="https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax">runs-on</a>, <a href="https://docs.github.com/en/actions/reference/workflows-and-actions/expressions">fromJSON</a> and <a href="https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables">variables</a> (the GitHub Free note).</p>
+<p><strong>Pull requests</strong><br><a href="https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows">The merge commit a run uses</a> and <a href="https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs">re-running failed jobs</a>.</p>
+<p><strong>Services and security</strong><br><a href="https://docs.github.com/en/actions/tutorials/use-containerized-services/use-docker-service-containers">Service containers</a> (Linux only) and <a href="https://docs.github.com/en/actions/reference/security/secure-use">hardening self-hosted runners</a>.</p>
+<p><strong>Registration</strong><br><a href="https://docs.github.com/en/rest/actions/self-hosted-runners">REST API</a>: tokens expire after one hour. The runner: <a href="https://github.com/actions/runner">actions/runner</a>.</p>
+<p><strong>Rootless dind</strong><br><a href="https://hub.docker.com/_/docker">Docker’s official image</a> (needs <code>privileged</code>) and <a href="https://docs.docker.com/engine/security/rootless/">rootless mode</a>.</p>
+<p><strong>Caps and clean-up</strong><br><a href="https://docs.docker.com/engine/containers/resource_constraints/">Resource constraints</a>, <a href="https://docs.docker.com/reference/compose-file/container-spec/">network_mode</a>, <a href="https://docs.docker.com/reference/cli/docker/system/prune/">system prune</a>, <a href="https://docs.docker.com/reference/cli/docker/volume/prune/">volume prune</a>.</p>
+<p><strong>The browser</strong><br><a href="https://playwright.dev/docs/browsers">Playwright browsers</a> and <a href="https://github.com/mermaid-js/mermaid-cli">mermaid-cli</a>.</p>
+<p><strong>About this edition</strong><br>The names in the commands (<code>your-org</code>, <code>OWNER/REPO</code>, <code>pi-server</code>) are placeholders.</p>
+</article>
+</body>
+</html>

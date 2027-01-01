@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cost One Workflow, Then Size the Cluster</title>
+<meta name="description" content="My dashboards showed a workflow runner pinned at its CPU limit and runs getting slow, and I could not say which workflow caused it or whether I needed more pods or bigger ones. Here is the method: measure one workflow alone, then set every limit and every autoscaling target by multiplication instead of by feel.">
+<meta name="author" content="Maimul">
+<meta name="robots" content="noindex">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Cost One Workflow, Then Size the Cluster">
+<meta property="og:description" content="My dashboards showed a workflow runner pinned at its CPU limit and runs getting slow, and I could not say which workflow caused it or whether I needed more pods or bigger ones. Here is the method: measure one workflow alone, then set every limit and every autoscaling target by multiplication instead of by feel.">
+<meta property="article:published_time" content="2026-11-13">
+<meta property="article:tag" content="kubernetes">
+<meta property="article:tag" content="autoscaling">
+<meta property="article:tag" content="keda">
+<meta property="article:tag" content="capacity-planning">
+<meta property="article:tag" content="requests-and-limits">
+<meta property="article:tag" content="load-testing">
+<meta property="article:tag" content="prometheus">
+<meta property="article:tag" content="loki">
+<style>body{max-width:700px;margin:2rem auto;padding:0 1rem;font:18px/1.6 Georgia,serif}img{max-width:100%;height:auto}pre{overflow-x:auto;background:#f4f4f4;padding:1rem}</style>
+</head>
+<body>
+<article>
+<h1>Cost One Workflow, Then Size the Cluster</h1>
+<p><em>My dashboards showed a workflow runner pinned at its CPU limit and runs getting slow, and I could not say which workflow caused it or whether I needed more pods or bigger ones. Here is the method: measure one workflow alone, then set every limit and every autoscaling target by multiplication instead of by feel.</em></p>
+<figure><img src="https://maimul.github.io/blog/021-cost-one-workflow-then-size-the-cluster/cover.png" alt="Cost One Workflow, Then Size the Cluster"></figure>
+<h3>TL;DR</h3>
+<p>A pod at its CPU limit says nothing about what one unit of work costs, so I stopped raising limits and started costing. Run one workflow alone on a quiet test pod and record its CPU, wall time and memory above the idle baseline. That record, the recipe card, tells you how many runs one pod seats, N, and the requests and limits follow. A pod sized for N runs refuses run N+1. The autoscaler targets about 70 percent of N runs per pod, so the next pod starts by the time the current one is full, and a retry of the refused run can land on the new pod. Size the rest of the stack from measured p95 and peak, and load test at 1.5 times expected peak.</p>
+<h3>Related to</h3>
+<p>Kubernetes · Requests and limits · KEDA · Horizontal Pod Autoscaler · Prometheus · Loki / LogQL · Load testing · Capacity planning</p>
+<h3>What you’ll learn</h3>
+<ol><li>How to measure the unit cost of one workflow (CPU, wall time, memory) and why memory per run has to be estimated from a slope.</li><li>How to find the software caps that stop a system before the hardware does, so you measure the pod and not the limiter.</li><li>How to turn the measurement into per-pod capacity, requests and limits, and an autoscaler target.</li><li>How to size the rest of the stack from data and validate it with a load test.</li></ol>
+<h3>Who it’s for</h3>
+<p>Platform engineers and developers who run bursty, long-lived jobs on Kubernetes and have picked resource limits by feel.</p>
+<p><strong>Level:</strong> intermediate. You know what a request and a limit are and have written a Deployment.</p>
+<hr>
+<p>The graph was flat on top. A workflow runner, the service that executes my platform’s workflows, sat pinned at its CPU limit, and runs that used to finish quickly were getting slow. (A workflow is the definition, such as checkout. A run is one execution of it.) I knew the runner was busy. My dashboards showed the pod, not the workflow, so I could not say which workflow was making it busy, which customer it belonged to, or whether the answer was more pods or bigger pods. A per-pod graph answers how busy. It cannot answer busy with what.</p>
+<p>Then I looked at the numbers on the runner’s Deployment and had to admit something. Every request and limit in the cluster was a guess. I had picked each one once, when the service was new, and never gone back. A guess that is wrong in one direction wastes a node. A guess that is wrong in the other kills a pod.</p>
+<p>My first theory was the usual one: raise the limit, add pods, and keep going until the graph stops being flat. It felt like progress because the symptom moved. But if you cannot say when you are done, a bigger number is still a guess.</p>
+<p><strong>What does one run actually cost, and how many of them can one pod run at the same time?</strong></p>
+<hr>
+<h3>Explain it simply: Cost one dish before you cook for a banquet</h3>
+<p>A restaurant does not guess how many cooks to hire for a big wedding. The head chef cooks one plate on a quiet afternoon, times it, and counts the pans and the gas it uses. Then the arithmetic is easy: so many plates an hour, so many cooks, so many stoves. Guessing from the size of the kitchen on the night would be the same as raising a limit until the graph stops being flat.</p>
+<h3>The recipe card</h3>
+<p>Workflow checkout <em>ILLUSTRATIVE</em></p>
+<p><strong>Cores while running</strong><br>0.3</p>
+<p><strong>Memory per run</strong><br>400 MiB</p>
+<p><strong>Idle baseline</strong><br>600 MiB</p>
+<p>Cores while running is CPU milliseconds divided by wall milliseconds for one run. You get all three by running checkout alone on a quiet test pod. Every other number in the page is built from them.</p>
+<h3>The seating chart</h3>
+<p>One pod <em>ILLUSTRATIVE</em></p>
+<p><strong>Seats at once (N)</strong><br>2</p>
+<p><strong>Memory limit</strong><br>1,750 MiB</p>
+<p><strong>CPU request</strong><br>1 core</p>
+<p><strong>Scaler target</strong><br>1.4 runs per pod</p>
+<p>The pod refuses run 3. The scaler asks for a second pod once it sees run 2, above 1.4 per pod.</p>
+<h3>By the numbers</h3>
+<ul><li>100 model calls in the default connection pool of my HTTP client (aiohttp): a software cap that stopped my load tests before CPU did</li><li>1,024 requests in flight, Envoy’s documented default circuit breaker</li><li>80 runs at once per pod: two uvicorn workers times anyio’s default of 40 threads, whatever the CPU said</li><li>1.5× the expected peak to load test at before trusting any of it</li></ul>
+<h3>Correction</h3>
+<p>I first read a pod at its CPU limit as a pod that needed a bigger limit. The limit only marked where the pod stopped. The cost of one run was a separate number that I had never measured.</p>
+<p>Updated December 2026: an earlier version said the next pod starts before the first is full (with N = 2 it starts as the first fills) and that a refused run lands on the new pod by itself (the client or the proxy has to retry it). It also said the five-minute query gives cores per tenant (it counts only runs that ended in the window) and told you to set the CPU request near p95, against its own 70 percent rule.</p>
+<hr>
+<h2>From a pinned graph to a recipe card</h2>
+<p><strong>The turn · the clue:</strong> The pinned graph had a plain cause, which traces showed later: one customer’s workflow kept about one core busy for each run, some runs for minutes, and a Python worker process uses about one core at most, so a pod with two workers tops out near two cores. A bigger limit would barely help; more pods would. The load tests showed the other side. Over several of them, across a few weeks, runs stalled while the CPU sat nearly idle, held up by software caps such as a pool of 100 model calls per pod. That is when I stopped asking how high the limit should go and started asking what one run costs. With a unit cost, sizing is arithmetic: it tells you how many runs one pod seats, and the pods follow from the runs in flight.</p>
+<p><strong>Lesson:</strong> Measure the unit, then multiply. Do not measure the building and divide.</p>
+<p><strong>Mise en place · progress:</strong> Before anything can be costed, each run has to say what it cost. That means one structured log line per run with the tenant (a customer of the platform), app, workflow id, status, wall time and CPU milliseconds, counted with a LogQL metric query.</p>
+<p><strong>Lesson:</strong> Set out your tools before you cook. You cannot measure what nothing emits.</p>
+<p><strong>The burnt dishes · dead end:</strong> The load tests stopped on four software caps in turn: a rate limit keyed on the proxy’s address, an HTTP client’s default pool of 100 model calls per pod, Envoy’s default circuit breaker of 1,024, and a worker count times anyio’s default of 40 threads. Each time I had measured a limiter, not the pod.</p>
+<p><strong>Lesson:</strong> Find the software caps before the hardware ones, or raise them first.</p>
+<p><strong>The audit · the clue:</strong> I also listed every container’s seven-day peak memory. Most had no memory limit at all. One sat exactly at its limit. A few used several times their request. A small front end used a surprising amount of memory while idle. That list was a snapshot at the time, and it is the reason every container gets sized from data.</p>
+<p><strong>Lesson:</strong> The runner was the loud problem. The quiet ones were all over the cluster.</p>
+<p><strong>The recipe card · the method:</strong> This is the method. Run checkout alone on a quiet test pod at 1, 2, 4 and 8 runs at once. CPU milliseconds and wall time come from the run line. Memory comes from a slope, because memory belongs to the process, not the run.</p>
+<p><strong>The seating chart · the method:</strong> The arithmetic on the recipe card gives how many runs one pod seats. The sections below then set the limits, the seat cap that refuses run N+1, and the scaler that starts the next pod.</p>
+<h2>Classify the workloads first, because each class is sized differently</h2>
+<p>A platform is not one workload. <strong>Request-driven services</strong> (an API, a web front end) have steady, small units of work, and you size them from traffic and latency. <strong>Workflow runners</strong> do bursty CPU work and their memory grows with how many runs overlap. <strong>Stateful stores</strong> (Redis, MongoDB, a secrets store, a log store) are sized from data size and connections, and you do not autoscale them on CPU. <strong>Observability tools</strong> are sized from series and retention, and need a disk if you want their history to survive. <strong>Batch jobs</strong> are sized from the cost of one run and how many overlap.</p>
+<p>This issue is mostly about the second class, because it is the one that surprised me. The method for the others is in step 8 below. A <strong>request</strong> in the sizing sense is the resources a container reserves, not an HTTP request. The graphic is the whole menu in one view.</p>
+<figure><img src="https://maimul.github.io/blog/021-cost-one-workflow-then-size-the-cluster/medium/fig-1.png" alt="Five classes of workload, each with an arrow labelled sized by to the way it is sized. Request-driven services are sized from traffic and p95 latency. Workflow runners, highlighted, are sized from unit cost times concurrency and scaled on runs in flight. Stateful stores are sized from data size and connections with steady replicas. Observability tools are sized from series times retention and need a disk. Batch jobs are sized from the cost of one run times how many overlap."></figure>
+<p><em><strong>One cluster, five ways to size.</strong> The runner row is highlighted because it is the only class whose memory and CPU depend on how many units of work overlap. That is why it needs a unit cost.</em></p>
+<h2>Find the software caps before the hardware ones</h2>
+<p>At first, my load tests measured nothing useful. In the tests each run waited on slow outbound calls, so the system stopped long before any CPU was busy. Four software caps took turns stopping the tests. Each was easy to find once I looked for it, and each was invisible on the CPU graph. A proxy’s upstream, below, is the service, or group of pods, that the proxy forwards requests to.</p>
+<p><em>Cap</em></p>
+<h3>Rate limit keyed on an address</h3>
+<p>What I saw: The limit was keyed on the proxy’s address, so every call looked like one client and was refused</p>
+<p>What to do: Raise it for the test, or key it on the real client</p>
+<h3>Connection pool</h3>
+<p>What I saw: My HTTP client’s default pool is 100 model calls per pod (it counts calls, not runs), so call 101 waited with no CPU used</p>
+<p>What to do: Know the number, size concurrency under it, or raise it with memory in mind</p>
+<h3>Proxy circuit breaker</h3>
+<p>What I saw: Envoy’s documented default allows 1,024 requests in flight to an upstream, and 1,024 more waiting for a connection, then refuses</p>
+<p>What to do: Set the limits on purpose (see step 6)</p>
+<h3>Server workers × threads</h3>
+<p>What I saw: 2 uvicorn workers (Python web server processes) × anyio’s default of 40 worker threads each = 80 runs at once per pod, whatever the CPU said</p>
+<p>What to do: Treat the product as the pod’s hard concurrency, and set it deliberately</p>
+<p>The rule is simple. Raise each cap or write it down before you start the real measurement. Otherwise you are measuring the limiter and calling it the pod.</p>
+<h2>Instrument first, then cook one workflow alone</h2>
+<p>The first job is to make every run say what it cost. Emit one structured log line when a run ends, with the tenant, app, workflow id, status, wall time and CPU milliseconds. The CPU figure is the CPU of that run’s own threads plus any helper threads it started, not the whole process, because the process is shared by every run that overlaps. In Python, <code>time.thread_time()</code> gives one thread’s CPU time, so each thread the run uses measures its own and adds it to the run’s total. A LogQL metric query (LogQL is Loki’s query language for logs) can then turn those lines into cores: sum the CPU milliseconds over a window and divide by the window length in milliseconds.</p>
+<p>The second job is the measurement. Run checkout alone on a quiet test pod with nothing else on it, at 1, 2, 4 and 8 runs at once, using a load tool such as k6 (an open-source tool under AGPL-3.0). Those levels are my choice: enough points to see whether the line is straight. For each level, record CPU milliseconds per run and wall time from the run line (the log line one run writes when it ends), and the pod’s memory while all of that level’s runs are in flight. Record the idle pod’s memory once too: that is the zero point. For one run, cores while running equal CPU milliseconds divided by wall milliseconds, so wall time is part of the card.</p>
+<p>Memory needs care. Memory belongs to the process, so you cannot measure one run’s memory exactly. You estimate it: plot pod memory against the number of runs in flight. The slope is roughly the memory one run adds, and the intercept, where the line meets zero runs, is the idle baseline.</p>
+<figure><img src="https://maimul.github.io/blog/021-cost-one-workflow-then-size-the-cluster/medium/fig-2.png" alt="Checkout is run alone on a quiet test pod. A load tool runs it at 1, 2, 4 and 8 runs at once. Two readings come out: the run line with CPU milliseconds and wall time, and the pod memory. Averaging the run line and fitting a line to memory against runs in flight gives the recipe card: cores while running, memory per run and idle baseline. A small chart shows pod memory rising in a straight line against runs in flight; the slope is the memory one run adds and the intercept is the idle baseline."></figure>
+<p><em><strong>The recipe card has three numbers.</strong> Cores while running (CPU milliseconds divided by wall milliseconds) come straight from the run line. Memory per run is the slope of the straight line, and the idle baseline is its intercept, because the process holds memory for every run at once.</em></p>
+<p>A run line looks like this one (illustrative; the <code>RUN_DONE</code> marker and the field names are examples, so use your own):</p>
+<pre>RUN_DONE {&quot;tenant_id&quot;: &quot;t_acme&quot;, &quot;app_id&quot;: &quot;app_shop&quot;, &quot;workflow_id&quot;: &quot;checkout&quot;, &quot;run_id&quot;: &quot;run_41&quot;, &quot;status&quot;: &quot;success&quot;, &quot;wall_ms&quot;: 4200, &quot;cpu_ms&quot;: 1260}</pre>
+<p>Here are the three queries I use. The first turns the run lines into cores per tenant, from the runs that ended in the last five minutes. The second prints a raw count of the same lines. The third gives the recipe card’s CPU milliseconds per run, by workflow. A short tour of the stages: <code>|= &quot;RUN_DONE&quot;</code> is a line filter that keeps lines carrying my runner’s marker. <code>pattern</code> and <code>line_format</code> cut the marker off so a JSON document is left, and <code>json</code> reads its fields. <code>unwrap cpu_ms</code> turns the field into a number that range functions such as <code>sum_over_time</code> can add. <code>__error__=&quot;&quot;</code> is Loki’s own label for a stage that failed, and filtering on it drops those lines.</p>
+<p>Here is why the count matters. If <code>pattern</code> or <code>json</code> cannot read your line, the <code>__error__=&quot;&quot;</code> filter drops every such line, and the sum comes back empty, not as an error. That looks like a quiet day. One easy way to get there: a <code>pattern</code> is anchored at the start of the line, so a logger that writes a timestamp before the marker breaks it. Start the pattern with <code>&lt;_&gt;</code> in that case. If the count says lines exist and the sum says nothing, the query is broken, not the tenants idle. Always print a raw count beside the sum.</p>
+<p><strong>Grafana Explore · Loki:</strong> Cores per tenant, runs that ended in the last five minutes</p>
+<pre>sum by (tenant_id) (
+  sum_over_time(
+    {app=&quot;runner&quot;} |= &quot;RUN_DONE&quot;
+      | pattern &quot;RUN_DONE &lt;body&gt;&quot;
+      | line_format &quot;{{.body}}&quot;
+      | json
+      | unwrap cpu_ms
+      | __error__=&quot;&quot;
+    [5m]
+  )
+) / 300000</pre>
+<p><strong>Grafana Explore · Loki:</strong> The count to print beside it</p>
+<pre>sum(count_over_time(
+  {app=&quot;runner&quot;} |= &quot;RUN_DONE&quot; [5m]))</pre>
+<p><strong>Grafana Explore · Loki:</strong> Average CPU milliseconds per run, by workflow</p>
+<pre>avg_over_time(
+  {app=&quot;runner&quot;} |= &quot;RUN_DONE&quot;
+    | pattern &quot;RUN_DONE &lt;body&gt;&quot;
+    | line_format &quot;{{.body}}&quot;
+    | json
+    | unwrap cpu_ms
+    | __error__=&quot;&quot;
+  [1h]
+) by (workflow_id)</pre>
+<p>Dividing by 300000 works because five minutes is 300,000 milliseconds, so one core busy for the whole window adds up to 300,000 CPU milliseconds and the result is one core. But the run line is written when a run ends, so all of a run’s CPU lands in the window where it ends: a twelve-minute run at one core reads as about 2.4 cores in one five-minute window and nothing in the windows before it. For runs that long, use a window several times your longest run, such as <code>[1h]</code> divided by 3600000. The third query averages <code>cpu_ms</code> over the hour for each workflow, which is the recipe card’s CPU figure. Swap <code>wall_ms</code> into <code>unwrap</code> for wall time, then divide to get cores while running. Your line may need fewer parsing stages than mine.</p>
+<p>For the memory slope, fit a line to the samples. A few lines of Python do it. The sample numbers here are invented and illustrative.</p>
+<pre>from statistics import linear_regression
+
+# pod memory (MiB) sampled while N runs were in flight (ILLUSTRATIVE)
+runs = [0, 1, 2, 4, 8]
+mem = [602, 1005, 1391, 2215, 3790]
+
+fit = linear_regression(runs, mem)
+print(f&quot;slope     : {fit.slope:.0f} MiB per run&quot;)
+print(f&quot;intercept : {fit.intercept:.0f} MiB idle baseline&quot;)
+
+# output:
+# slope     : 399 MiB per run
+# intercept : 604 MiB idle baseline</pre>
+<h2>How many runs does one pod seat, and what opens the next pod?</h2>
+<p>The recipe card gives you three numbers. The seating chart turns them into a pod. Start from two budgets you choose: the largest memory limit you will run (2 GiB, which is 2,048 MiB, in the example) and a CPU request (1 core). Memory seats are (budget / 1.25 − idle baseline) / memory per run, rounded down. CPU seats are 0.7 × the CPU request / cores while running, rounded down. Per-pod capacity N is the smaller of the two. Only then is the limit set: memory limit = (baseline + N × memory per run) × 1.25. The 25 percent headroom, the 70 percent CPU target and the 1.5 times load test later are my rules of thumb, not measurements.</p>
+<p>The other settings follow. The CPU request stays at the budget you started from. N was chosen so that N runs use at most 70 percent of it, which leaves the rest for bursts. Check that the p95 of use at N stays under the request. Avoid a tight CPU limit, because a CPU limit throttles instead of killing, and throttling shows up as <code>container_cpu_cfs_throttled_periods_total</code> climbing. Set the memory request to typical use. A limit with no request reserves the whole limit.</p>
+<p>The worked example uses invented round numbers, all illustrative. One run costs about 0.3 cores while running and about 400 MiB above a 600 MiB idle pod. By memory: (2,048 / 1.25 − 600) / 400 rounds down to 2. By CPU: 0.7 × 1 / 0.3 rounds down to 2. So the pod seats 2, and its memory limit is (600 + 2 × 400) × 1.25 = 1,750 MiB, about 1.7 GiB, which fits the 2 GiB budget. Two runs use 0.6 cores, 60 percent of a 1 core request.</p>
+<p>Now the one rule for the next pod. <strong>A pod sized for N runs refuses run N+1. The scaler targets about 70 percent of N runs per pod, so the next pod starts by the time the current one is full, and a retry of the refused run N+1 can land on the new pod.</strong> Nothing moves a refused run by itself: the client or the proxy has to retry it, and a run that waits in the app’s queue instead stays on its pod. The scaler here is KEDA, a CNCF project that scales a Deployment from a Prometheus query. KEDA sets up a Horizontal Pod Autoscaler and feeds it the query, so the autoscaler’s rules apply; step 7 has its YAML. With N = 2 the scaler target (KEDA calls it the threshold) is 1.4 runs per pod, and the replicas wanted are the runs in flight divided by 1.4, rounded up. The script below computes both, and its output is pasted underneath.</p>
+<pre>&quot;&quot;&quot;Turn one measured recipe card into a seating chart and pod limits.&quot;&quot;&quot;
+import math
+
+# Recipe card: measured on a quiet test pod (ILLUSTRATIVE numbers)
+cpu_cores_per_run = 0.3      # average cores while one run is active
+mem_mib_per_run = 400        # slope of pod memory vs runs in flight
+baseline_mib = 600           # intercept: idle pod memory
+
+# Pod shape you are willing to run
+mem_budget_mib = 2048        # 2 GiB: the largest limit you allow
+cpu_request_cores = 1.0      # CPU request for the pod
+headroom = 1.25              # memory safety margin
+cpu_target = 0.70            # keep average CPU under 70% of request
+
+n_mem = math.floor((mem_budget_mib / headroom - baseline_mib) / mem_mib_per_run)
+n_cpu = math.floor(cpu_target * cpu_request_cores / cpu_cores_per_run)
+n = min(n_mem, n_cpu)
+
+mem_limit = (baseline_mib + n * mem_mib_per_run) * headroom
+cpu_used = n * cpu_cores_per_run
+scaler_target = n * 0.70
+
+print(f&quot;seats by memory : {n_mem}&quot;)
+print(f&quot;seats by CPU    : {n_cpu}&quot;)
+print(f&quot;seats per pod N : {n}  (the smaller one)&quot;)
+print(f&quot;memory limit    : {mem_limit:,.0f} MiB = {mem_limit/1024:.2f} GiB&quot;)
+print(f&quot;CPU in use at N : {cpu_used:.2f} cores ({cpu_used/cpu_request_cores:.0%} of request)&quot;)
+print(f&quot;scaler target   : {scaler_target:.1f} runs in flight per replica&quot;)
+
+for demand in (1, 2, 3, 4, 7):
+    pods = math.ceil(demand / scaler_target)
+    print(f&quot;demand {demand} runs -&gt; {pods} pods&quot;)
+
+# output:
+# seats by memory : 2
+# seats by CPU    : 2
+# seats per pod N : 2  (the smaller one)
+# memory limit    : 1,750 MiB = 1.71 GiB
+# CPU in use at N : 0.60 cores (60% of request)
+# scaler target   : 1.4 runs in flight per replica
+# demand 1 runs -&gt; 1 pods
+# demand 2 runs -&gt; 2 pods
+# demand 3 runs -&gt; 3 pods
+# demand 4 runs -&gt; 3 pods
+# demand 7 runs -&gt; 5 pods</pre>
+<p>Read the demand lines as the page’s own formula, ceil(runs / 1.4). Two runs already want 2 pods, because 2 is above 1.4 per pod: the scaler asks for a second pod as soon as it sees run 2, when the first pod fills and before run 3 arrives. That early start is on purpose, since a new pod takes time to become ready. If you set the target to N itself (2), a full pod would sit exactly on target, and because the pod refuses run 3, the gauge could never go above it: the scaler would never add a pod.</p>
+<p>The table is a simplification. It ignores the minimum replica count, and it ignores the Horizontal Pod Autoscaler’s tolerance of roughly 10 percent around its target: 3 runs on 2 pods is a ratio near 1.07 (3 / 2 / 1.4), so the autoscaler would hold at 2 pods rather than go to 3. It also reads as one jump, but a burst climbs in steps. The gauge cannot count refused runs, so it never shows more than N runs a pod, and each step asks for at most about 1.43 times the pods already running: a burst of 7 runs from one pod climbs from 1 to 2, 3 and then 5 pods, one pod start at a time, and each step also waits for a scrape and the autoscaler’s next check (every 15 seconds by default). Counting the runs waiting in the app’s queue in the gauge lets the scaler see the whole burst at once.</p>
+<figure><img src="https://maimul.github.io/blog/021-cost-one-workflow-then-size-the-cluster/medium/fig-3.png" alt="A reverse proxy sends run 1 and run 2 to pod A, which has two seats and a seat cap of two at once. Pod A exposes a runs in flight gauge to Prometheus. KEDA queries the sum of runs in flight from Prometheus and compares it with a target of 1.4 per replica, which is 70 percent of two. Above 1.4 it asks for another replica, so pod B is requested at run 2, as pod A fills. Pod A refuses run 3, and a retry by the client or the proxy lands on pod B. The proxy also has an overall backstop of N times the maximum replicas."></figure>
+<p><em><strong>Two guards, one gauge.</strong> Pod A refuses run 3 so a burst cannot push it past its memory limit. The gauge tells the autoscaler how many seats are taken, and the autoscaler asks for pod B once runs pass 1.4 per pod, at run 2, so a retry of run 3 can land there. Numbers are illustrative.</em></p>
+<blockquote>“A limit tells you where a pod stops. It does not tell you what one unit of work costs.”</blockquote>
+<h2>CPU lags a burst; runs in flight is the demand itself</h2>
+<p>A Horizontal Pod Autoscaler on CPU reacts after the pods are already hot. CPU is averaged over a window, and then a new pod still has to start. For a runner whose memory is what kills it, CPU is also the wrong signal: memory rises with each run before CPU shows anything. A gauge of runs in flight counts the demand itself, up to the seats that exist. Scaling on it means the number you tuned (N) and the number the scaler watches are the same kind of number.</p>
+<p>One fairness note. In a shared pool, one tenant’s heavy workflow can starve the others. A per-tenant concurrency cap and fair sharing across tenants protect everyone else. Keep the tenant out of your metric labels, though. Cardinality, the number of distinct values a label takes, multiplies series: tenant on every metric would do it, and a request route label once gave me tens of thousands of series. Keep the tenant as a field in the log line and read it at query time.</p>
+<h2>Nine steps, in order</h2>
+<p>The order matters. Instrument before you measure, and find the caps before you measure. The names below are examples. Several load tests found the caps for real. The measuring and sizing steps are the method, so treat the numbers as illustrative.</p>
+<h3>1. Classify the workloads</h3>
+<p>Sort the platform into request-driven services, workflow runners, stateful stores, observability tools and batch jobs. Each class is sized differently, as the menu graphic shows. Do the runners first.</p>
+<h3>2. Instrument before measuring</h3>
+<p>Emit one structured log line per run with tenant, app, workflow id, status, wall time and CPU milliseconds (the run’s own threads plus helper threads). Count it with the LogQL queries above, and print a raw count beside every sum.</p>
+<h3>3. Find the software caps first</h3>
+<p>List the rate limit, the connection pool per pod, the proxy circuit breaker and the server’s workers times threads. Raise each for the test or write it down. If you skip this, you measure the limiter.</p>
+<h3>4. Measure one workflow alone</h3>
+<p>On a quiet test pod, run checkout at 1, 2, 4 and 8 runs at once. Record CPU milliseconds per run and wall time, the pod’s memory while each level’s runs are all in flight, and the idle pod’s memory once. Fit memory against runs in flight: slope is memory per run, intercept is the idle baseline. The timeout line matters: k6 gives up on a request after 60 seconds by default, and a virtual user (k6’s simulated client) that gives up starts another run while the first keeps going, which skews the memory slope. k6 also cuts off runs still going 30 seconds after the duration ends (its default graceful stop), so make the duration at least twice the longest run.</p>
+<pre>// k6 (AGPL-3.0): run once per level
+// k6 run -e VUS=1 load.js   (then 2, 4, 8)
+import http from &#x27;k6/http&#x27;;
+
+export const options = {
+  vus: Number(__ENV.VUS),
+  duration: &#x27;30m&#x27;,  // at least twice the longest run
+};
+
+export default function () {
+  http.post(&#x27;http://test-pod:8080/run/checkout&#x27;, &#x27;{}&#x27;,
+    { timeout: &#x27;15m&#x27; });
+}</pre>
+<h3>5. Turn the recipe card into the seating chart</h3>
+<p>Per-pod capacity N is the smaller of the memory seats and the CPU seats, as computed above. Set the memory limit to (baseline + N × memory per run) × 1.25. Keep the CPU request at the budget you started from, check that the p95 of use at N stays under it, and leave out a tight CPU limit. Set the memory request to typical use; here I take one run in flight, 600 + 400 = 1,000 MiB. The grace period belongs to the pod spec, not the container.</p>
+<pre># pod spec level
+terminationGracePeriodSeconds: 900  # longer than the slowest run
+containers:
+  - name: runner
+    resources:
+      requests:
+        cpu: &quot;1&quot;
+        memory: 1000Mi   # one run in flight: 600 + 400
+      limits:
+        memory: 1750Mi   # (600 + 2 x 400) x 1.25
+        # no cpu limit: avoid throttling</pre>
+<h3>6. Make the pod refuse run N+1</h3>
+<p>Enforce the seat cap in the app with a semaphore or the server’s concurrency limit, so run N+1 gets an HTTP 503 (service unavailable) or waits in a queue. A 503 reaches another pod only if the client or the proxy retries it. Then the proxy. In Envoy, the circuit breaker settings <code>max_requests</code> and <code>max_pending_requests</code> count across all the pods behind the upstream (Envoy calls that group a cluster), not per pod (only <code>max_connections</code> can be per host), and each Envoy replica keeps its own count. So set Envoy’s limits so that all proxy replicas together allow about N × the maximum replicas, as an overall backstop, and keep the per-pod seat cap in the app. HAProxy’s <code>maxconn</code> per server caps per host, and so does nginx’s <code>max_conns</code>, across its workers only when the upstream has a shared memory zone. Either way a burst cannot push a pod past its memory limit before a new pod is ready.</p>
+<h3>7. Scale out on concurrency</h3>
+<p>Expose a gauge of runs in flight per pod. Autoscale with KEDA (Kubernetes Event-driven Autoscaling, Apache-2.0, a CNCF project) using a Prometheus trigger. Or use a Horizontal Pod Autoscaler on a custom metric, which needs a metrics adapter, a component that serves custom metrics to the autoscaler. Set the threshold, the scaler target, to about 70 percent of N, so the next pod starts by the time a pod sized for N is full. Set minimum replicas for latency, and maximum replicas from node capacity and downstream caps such as a database connection pool. Scale-down is controlled by the stabilisation window and policies below. A pod that is removed gets SIGTERM, and the grace period only delays the kill, so the app has to stop taking new runs on SIGTERM and finish the ones in flight within the grace period. Pod deletion cost, a pod annotation, can steer scale-down toward idle pods.</p>
+<pre>apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: runner
+  namespace: NAMESPACE
+spec:
+  scaleTargetRef:
+    name: runner
+  minReplicaCount: 1        # one warm pod
+  maxReplicaCount: 10       # node room and database pool
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleDown:
+          stabilizationWindowSeconds: 600
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 120
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus:9090
+        query: sum(runs_in_flight{app=&quot;runner&quot;})
+        threshold: &quot;1.4&quot;   # 70% of N=2, per replica</pre>
+<h3>8. Size the whole stack from data</h3>
+<p>For every other container, set the request to the p95 of use over at least two weeks and the limit to peak plus headroom. The sum of requests must still fit if you lose one node. For a first-pass table, run the Vertical Pod Autoscaler in recommendation-only mode (Apache-2.0, in kubernetes/autoscaler) or Goldilocks (Apache-2.0). Add a LimitRange and a ResourceQuota per namespace as guardrails. Pod disruption budgets can block a node drain on a one-node pool, so check them. Keep hourly rollups of peak and p95 per container in a long-term store so the numbers carry a year of seasonality.</p>
+<h3>9. Validate, then repeat</h3>
+<p>Load test at 1.5 times the expected peak. Watch CPU use against the request, OOM kills, p95 latency, and that scaling adds a pod at the concurrency you designed. For OOM kills use kube-state-metrics (a service that turns Kubernetes object state into metrics) and read the last terminated reason, and also watch <code>node_vmstat_oom_kill</code> from node-exporter: on cgroup v1 nodes, or with the kubelet’s <code>singleProcessOOMKill</code> set, the kernel can kill one worker child and leave the container running, and the last terminated reason does not record that kill. Re-run the test regularly.</p>
+<h2>Four checks before you trust the seating chart</h2>
+<h3>1. The pod refuses run N+1</h3>
+<p>Start N+1 runs at once against one pod. The extra one should get a 503 or wait, and pod memory should stay under the limit.</p>
+<h3>2. The scaler adds a pod before run N+1 arrives</h3>
+<p>Watch the replica count while you raise concurrency. A second pod should start as soon as runs in flight pass the threshold times one replica (1.4 in the example, so at run 2), not after run N+1 has been refused. KEDA’s autoscaler shows up as an HPA.</p>
+<p><strong>Terminal · kubectl:</strong> Watch the replica count</p>
+<pre>kubectl get hpa -n NAMESPACE -w</pre>
+<h3>3. No kills, and CPU stays inside the request</h3>
+<p>The runner has no CPU limit, so throttling cannot show on it. Watch each pod’s CPU use against the 1 core request instead; at N runs a pod should sit near 60 percent. Check cluster-wide throttling with the query in Try it at home. For kills, the last terminated reason should not read <code>OOMKilled</code>, and <code>node_vmstat_oom_kill</code> should stay flat.</p>
+<p><strong>Prometheus · PromQL:</strong> CPU per runner pod, in cores</p>
+<pre>sum by (pod) (rate(
+  container_cpu_usage_seconds_total{
+    container=&quot;runner&quot;}[5m]))</pre>
+<h3>4. The count sits beside the sum</h3>
+<p>For every log-derived number, show the raw line count. An empty sum with no lines counted is a quiet system. An empty sum with lines counted is a bug.</p>
+<h2>A runner is pinned and slow: check these in order</h2>
+<h3>1. Is a software cap stopping it?</h3>
+<p>Look for rate limits, connection pools, proxy circuit breakers and server worker counts before you touch the pod. If CPU is low while runs are slow, a cap is the cause.</p>
+<h3>2. Do you know the unit cost?</h3>
+<p>If you cannot say what one workflow costs in CPU milliseconds, wall time and memory, measure it alone before you change anything.</p>
+<h3>3. Does a pod have a seat cap?</h3>
+<p>Without one, a burst can push a pod past its memory limit before another pod is ready.</p>
+<h3>4. What does the autoscaler watch?</h3>
+<p>If it watches CPU, switch to runs in flight: CPU averages over a window and lags a burst.</p>
+<h3>5. Is a limit hiding a reservation?</h3>
+<p>A limit with no request reserves the whole limit. Check the requests for every container, not just the runner.</p>
+<p><strong>Terminal · kubectl:</strong> Memory requests and limits per pod</p>
+<pre>kubectl get pods -n NAMESPACE -o &#x27;custom-columns=NAME:.metadata.name,REQ:.spec.containers[*].resources.requests.memory,LIM:.spec.containers[*].resources.limits.memory&#x27;</pre>
+<h3>6. Is one tenant starving the rest?</h3>
+<p>Add a per-tenant concurrency cap and fair sharing, and keep the tenant out of metric labels.</p>
+<h3>Key takeaways</h3>
+<ol><li><strong>Cost one workflow, then multiply.</strong> The unit cost tells you how many runs one pod seats, and the pods you need are the runs in flight divided by about 70 percent of that.</li><li><strong>Find the software caps before the hardware ones.</strong> Otherwise you are measuring the limiter.</li><li><strong>Scale on concurrency, and make the pod refuse the next run.</strong> A pod sized for N refuses run N+1, and the scaler targets about 70 percent of N, so the next pod is requested by the time the first is full.</li></ol>
+<p>With the method in place, the graph that goes flat on top is runs in flight, and by then the next pod is on its way.</p>
+<h2>Other shapes of the same problem</h2>
+<h3>Memory that is not per run</h3>
+<p>If memory does not rise with runs in flight, the slope is flat and the baseline dominates. Size from the baseline and scale on something else.</p>
+<h3>Very short workflows</h3>
+<p>For very short runs the in-flight gauge is a poor signal at low rates. Use request rate instead, and size from CPU per request.</p>
+<h3>Stores are not runners</h3>
+<p>Do not autoscale a stateful store on concurrency. Size it from data and connections, and give it a disk.</p>
+<h2>See your own reservations and throttling</h2>
+<p>Run these against any cluster you can read. The first lists containers with no memory limit. The second shows which containers are being throttled. Both are read-only.</p>
+<p><strong>Prometheus · PromQL:</strong> Containers with no memory limit</p>
+<pre>max by (namespace, pod, container) (
+  container_memory_working_set_bytes{
+    container!=&quot;&quot;, container!=&quot;POD&quot;})
+unless on (namespace, pod, container)
+max by (namespace, pod, container) (
+  kube_pod_container_resource_limits{resource=&quot;memory&quot;})</pre>
+<p><strong>Prometheus · PromQL:</strong> Top throttled containers, last hour</p>
+<pre>topk(5, sum by (namespace, container) (
+  rate(container_cpu_cfs_throttled_periods_total[1h])))</pre>
+<h2>Your turn in the kitchen</h2>
+<p><strong>Q1 A workflow costs 0.5 cores and 300 MiB above a 500 MiB baseline. A pod has a 1 core request and a 1,500 MiB memory budget, with 25 percent headroom. How many does it seat? (Illustrative.)</strong></p>
+<p>By memory: 1,500 / 1.25 = 1,200, minus 500 = 700, divided by 300 is 2.33, so 2. By CPU: 0.7 × 1 / 0.5 = 1.4, so 1. It seats 1, because CPU is the smaller number.</p>
+<p><strong>Q2 A container has a 2 GiB memory limit and no request. How much does the scheduler reserve for it?</strong></p>
+<p>2 GiB. A limit with no request reserves the whole limit.</p>
+<p><strong>Q3 The load sum returns no data and the raw count reads 400 lines. What is wrong?</strong></p>
+<p>The query is wrong, not the tenants. A parse stage dropped every line and returned an empty success.</p>
+<h2>Words from this issue</h2>
+<p><strong>Request and limit</strong><br>A request is what the scheduler reserves for a container; a limit is the most it may use.</p>
+<p><strong>p95</strong><br>The 95th percentile: the value use stays under 95 percent of the time.</p>
+<p><strong>N</strong><br>The number of runs one pod seats at once: the smaller of its memory seats and its CPU seats.</p>
+<p><strong>Cores while running</strong><br>CPU milliseconds divided by wall milliseconds for one run: how many cores it keeps busy while it runs.</p>
+<p><strong>Seating chart</strong><br>My word for the per-pod capacity N: how many concurrent runs one pod seats within its limits, and when the next pod opens.</p>
+<p><strong>Workflow and run</strong><br>A workflow is the definition, such as checkout. A run is one execution of it.</p>
+<p><strong>Recipe card</strong><br>My word for the measured unit cost of one workflow: cores while running, memory per run and idle baseline.</p>
+<p><strong>Run line</strong><br>The one structured log line a run writes when it ends, with its CPU and wall time.</p>
+<p><strong>LogQL</strong><br>Loki’s query language for logs.</p>
+<p><strong>unwrap</strong><br>A LogQL stage that turns a log field into a number a range function can add or average.</p>
+<p><strong>__error__</strong><br>The label Loki sets when a parsing stage fails; filtering on <code>__error__=&quot;&quot;</code> drops those lines.</p>
+<p><strong>Upstream</strong><br>The service, or group of pods, that a proxy forwards requests to.</p>
+<p><strong>Runs in flight</strong><br>The number of runs executing on a pod right now, exposed as a gauge.</p>
+<p><strong>Seat cap</strong><br>The limit you set in the app so a pod runs at most N runs at once.</p>
+<p><strong>Scaler target</strong><br>The runs in flight per pod the autoscaler aims for, about 70 percent of N. KEDA’s field for it is <code>threshold</code>.</p>
+<p><strong>KEDA</strong><br>Kubernetes Event-driven Autoscaling: a CNCF project that scales a Deployment from external metrics such as a Prometheus query.</p>
+<p><strong>HPA</strong><br>Horizontal Pod Autoscaler: the Kubernetes controller that changes replica count from a metric.</p>
+<p><strong>VPA</strong><br>Vertical Pod Autoscaler: recommends or sets requests and limits; its recommendation-only mode changes nothing.</p>
+<p><strong>Circuit breaker</strong><br>A proxy setting that refuses requests once too many are in flight.</p>
+<p><strong>Envoy</strong><br>An open-source proxy. It calls its concurrency limits circuit breakers.</p>
+<p><strong>aiohttp</strong><br>A Python HTTP client library. Its default connection pool allows 100 connections at once.</p>
+<p><strong>uvicorn</strong><br>A Python web server. Each of its workers is a separate process.</p>
+<p><strong>anyio</strong><br>A Python async library. It runs blocking calls in worker threads, 40 at most by default.</p>
+<p><strong>Virtual user</strong><br>k6’s simulated client: it runs the test script over and over.</p>
+<p><strong>Throttling</strong><br>The kernel pausing a container that exceeded its CPU limit; visible in <code>container_cpu_cfs_throttled_periods_total</code>.</p>
+<p><strong>OOMKilled</strong><br>The reason Kubernetes records when the kernel kills a container for exceeding its memory limit.</p>
+<p><strong>Cardinality</strong><br>How many distinct values a label takes. Each one is a new series.</p>
+<p><strong>LimitRange and ResourceQuota</strong><br>Namespace guardrails: default and maximum sizes per container, and a total cap for the namespace.</p>
+<h3>Sources and further reading</h3>
+<p><strong>Kubernetes</strong><br><a href="https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/">Requests and limits</a>, <a href="https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/">Horizontal Pod Autoscaler</a>, <a href="https://kubernetes.io/docs/concepts/policy/limit-range/">LimitRange</a> and <a href="https://kubernetes.io/docs/concepts/policy/resource-quotas/">ResourceQuota</a>.</p>
+<p><strong>Autoscaling</strong><br><a href="https://keda.sh/docs/latest/scalers/prometheus/">KEDA Prometheus scaler</a> and the <a href="https://github.com/kubernetes/autoscaler/tree/master/vertical-pod-autoscaler">Vertical Pod Autoscaler</a>.</p>
+<p><strong>Sizing tools</strong><br><a href="https://github.com/FairwindsOps/goldilocks">Goldilocks</a>.</p>
+<p><strong>Load testing</strong><br><a href="https://grafana.com/docs/k6/latest/">k6 documentation</a>.</p>
+<p><strong>Logs</strong><br><a href="https://grafana.com/docs/loki/latest/query/metric_queries/">Loki metric queries</a>.</p>
+<p><strong>About this edition</strong><br>The tenant, app and workflow names, the service addresses and every number in the worked example are examples.</p>
+</article>
+</body>
+</html>

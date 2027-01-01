@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Deploy That Went Green and Shipped Nothing</title>
+<meta name="description" content="My home server&#x27;s deploy failed at step one, and every step after it reported success. Here&#x27;s how a failure goes missing in a deploy chain, and a copy-paste script that refuses to call nothing a success.">
+<meta name="author" content="Maimul">
+<meta name="robots" content="noindex">
+<meta property="og:type" content="article">
+<meta property="og:title" content="The Deploy That Went Green and Shipped Nothing">
+<meta property="og:description" content="My home server&#x27;s deploy failed at step one, and every step after it reported success. Here&#x27;s how a failure goes missing in a deploy chain, and a copy-paste script that refuses to call nothing a success.">
+<meta property="article:published_time" content="2026-10-26">
+<meta property="article:tag" content="deploys">
+<meta property="article:tag" content="git">
+<meta property="article:tag" content="bash">
+<meta property="article:tag" content="zsh">
+<meta property="article:tag" content="docker">
+<meta property="article:tag" content="kubernetes">
+<meta property="article:tag" content="k3s">
+<meta property="article:tag" content="rclone">
+<meta property="article:tag" content="home-lab">
+<style>body{max-width:700px;margin:2rem auto;padding:0 1rem;font:18px/1.6 Georgia,serif}img{max-width:100%;height:auto}pre{overflow-x:auto;background:#f4f4f4;padding:1rem}</style>
+</head>
+<body>
+<article>
+<h1>The Deploy That Went Green and Shipped Nothing</h1>
+<p><em>My home server&#x27;s deploy failed at step one, and every step after it reported success. Here&#x27;s how a failure goes missing in a deploy chain, and a copy-paste script that refuses to call nothing a success.</em></p>
+<figure><img src="https://maimul.github.io/blog/005-deploy-green-shipped-nothing/cover.png" alt="The Deploy That Went Green and Shipped Nothing"></figure>
+<h3>TL;DR</h3>
+<p>I deployed a small website to my home server. It pulled, built and rolled out, Kubernetes reported success, and nothing changed. <code>git pull</code> had refused to overwrite three hand-made changes on the server, and its failure never reached the <code>&amp;&amp;</code> that should have stopped everything; the prime suspect is a pipe through <code>tail</code>. The fix: a deploy script under <code>set -euo pipefail</code> that pulls on its own line and makes four checks, any of which stops it: a clean checkout first, then the commit, a new image and the pods. Plus two smaller failures from the same server: a zsh <code>rm -f</code> that deleted nothing, and a backup behind a misleading rclone error.</p>
+<h3>Related to</h3>
+<p>Git · Bash · zsh · Docker · Kubernetes / k3s · rclone · Deploys · Home lab</p>
+<h3>What you’ll learn</h3>
+<ol><li>How <code>git pull</code> on a server can fail while every step after it succeeds, and how to spot it.</li><li>How an exit status gets lost in a pipe, and what <code>set -euo pipefail</code> changes.</li><li>A copy-paste deploy script with four checks that can each stop it: a clean checkout, the right commit, a new image, and pods running it.</li><li>Two more failures from the same server: an <code>rm</code> that deleted nothing under zsh, and a backup behind a misleading error.</li></ol>
+<h3>Who it’s for</h3>
+<p>Anyone who deploys to a home server, a Raspberry Pi or a single VPS by SSH-ing in, pulling and building, and anyone who writes deploy scripts.</p>
+<p><strong>Level:</strong> intermediate. You’ll want to be comfortable with git and a shell. Kubernetes basics help, and there’s a Docker Compose variant.</p>
+<hr>
+<p>One afternoon in August I committed a clean-up of a small website and deployed it to my home server. The server ran the pull, the build and the rollout, and Kubernetes reported success. None of the new code was running.</p>
+<p>The server is a small computer at home running k3s, a lightweight Kubernetes. That month it also served the website, deployed by hand over SSH: pull the repo, build the image, push it to a local registry, restart the Deployment (Kubernetes’ record of which image its pods, the running copies of the app, should run).</p>
+<p>Nothing turned red, and the site was exactly what it had been. This is the case file: the suspects, the clue, the habit that most likely let it through, and the deploy script I’d use now. Two smaller cases from the same server close it out.</p>
+<p><strong>So how does a deploy fail at step one and succeed at step four?</strong></p>
+<hr>
+<h3>Explain it simply: The photo that stayed in the frame</h3>
+<p>You ask two friends to put a new photo in the frame on your wall. The first finds a note behind the glass nobody mentioned and calls out “Can’t, there’s a note”, but you have headphones on. The second hangs the frame back up and says “Done!” My deploy did the same: the step that refused was drowned out, every later step said it had finished, and none was asked whether the picture was new.</p>
+<h3>My suspects</h3>
+<ul><li><strong><strong>git pull</strong></strong> (cleared): Refused to overwrite three paths changed by hand on the server, said why and exited with status 1. It did its job.</li><li><strong><strong>The &amp;&amp; chain</strong></strong> (cleared): Stops at the first failure it sees. Its alibi: it never saw one.</li><li><strong><strong>| tail</strong></strong> (prime suspect): Keeps the last lines of output and returns its own exit status: 0. It’s all over my earlier commands for that server.</li><li><strong><strong>The server’s checkout</strong></strong> (guilty): Two untracked copies and one file edited in place. The reason the pull refused.</li><li><strong><strong>:latest + rollout restart</strong></strong> (accessory): New pods, old image, and a report of success.</li></ul>
+<h3>Evidence by the numbers</h3>
+<ul><li>3 paths that blocked the pull: two untracked copies and one edited file</li><li>0 lines of new code the green deploy shipped</li><li>4 minutes my backup tool spent failing to resolve a host that can’t exist, before it blamed the path (Case 2)</li></ul>
+<h3>Correction</h3>
+<p>My note from that afternoon blamed the <code>&amp;&amp;</code> chain: the pull failed inside it, and the later steps ran anyway. That can’t be the whole story. A bare <code>&amp;&amp;</code> stops at a failed pull; I checked. The failure was lost before <code>&amp;&amp;</code> ever saw it (Exhibit B).</p>
+<p>Updated December 2026: an earlier version gave Docker Compose steps that made the script fail after a good deploy; it said the build alone explained the stale image, which my notes don’t settle; and it said my notes hold four checks, when they hold three rules.</p>
+<hr>
+<h2>Green on the outside, the old site on the inside</h2>
+<p><strong>Before · the setup:</strong> The website went onto the server by hand: rsync the app over, build and push the image there, apply a manifest (the file that tells Kubernetes what to run) that existed only on the server.</p>
+<p><strong>Lesson:</strong> Anything you copy or edit by hand on a server is something git will trip over later.</p>
+<p><strong>That week · twist:</strong> I committed the site. The night before deploy day I also committed its live manifest and its routes in the tunnel config (the tunnel is how traffic from the internet reaches the server), so a rebuilt server could be restored from git. The right call, but the next pull would now bring in files the server already had as untracked copies, and change one it had edited.</p>
+<p><strong>Lesson:</strong> Committing a file that sits untracked on a server breaks that server’s next pull.</p>
+<p><strong>Deploy day · incident:</strong> I committed the clean-up and deployed. On the server, <code>git pull</code> refused to touch three paths and exited with status 1: two untracked copies from the hand deploy, and a tunnel config with its real ID filled in. The commands after it ran anyway: the build read the old files, and the rollout restarted the pods, pulled the same image and reported success.</p>
+<p><strong>Lesson:</strong> A failed step only stops a chain if its exit status reaches the chain.</p>
+<p><strong>Same day · the clue:</strong> The new pods were running the image the old ones had. HEAD on the server, git’s name for the commit a checkout is on, had never moved.</p>
+<p><strong>Lesson:</strong> A rollout proves your pods are ready, not that they’re new.</p>
+<p><strong>Same day · progress:</strong> Three rules went into my deploy notes: pull as its own step, check HEAD is the commit I pushed, and check the image ID (Docker’s ID for the built image) changed and the pods run the pushed digest (the registry’s <code>sha256:</code> address for it). The three paths went into a timestamped backup folder, not the bin.</p>
+<p><strong>Lesson:</strong> Move what blocks a pull aside. Don’t delete it: one of mine held the real tunnel ID.</p>
+<p><strong>Two days later · closed:</strong> The site moved to Cloudflare Workers, because it went down whenever the server was off. The server’s main app was already deployed by CI, which builds the exact commit CI tested.</p>
+<p><strong>Lesson:</strong> The surest cure for a drifted checkout is not building from one.</p>
+<h2>Fresh pods, same image</h2>
+<p>The site’s Deployment used the <code>:latest</code> tag with <code>imagePullPolicy: Always</code> (pull the image again whenever a pod starts), and my deploy chain ended with <code>kubectl rollout restart</code>. A restart replaces every pod with a new one. Each new pod pulled <code>:latest</code> and got the image the old pods already had: nothing new had reached the registry.</p>
+<p>So Kubernetes did exactly what I asked: new pods, all ready, rollout complete. A rollout checks that pods are healthy, not that anything in them changed. And upstream of the build, HEAD on the server was still the old commit.</p>
+<p>Every step had answered the question it was asked. None of them had been asked whether anything changed.</p>
+<p>Wanted</p>
+<p>for passing itself off as success</p>
+<p>exit status 0</p>
+<p><strong>Aliases:</strong> <code>| tail -2</code>, <code>rm -f</code>, a green rollout</p>
+<p><strong>Last seen</strong><br>On my home server in August, and again in October</p>
+<p><strong>Method</strong><br>Reports that a command didn’t complain. Never says whether it did anything.</p>
+<p>Reward: one changed image ID</p>
+<p>Spoiler: it never lied. I asked it the wrong question.</p>
+<h2>Half a pull: the fetch worked, the merge didn’t</h2>
+<p><code>git pull</code> is two commands in a trench coat. First <code>git fetch</code> downloads the new commits and moves the remote-tracking branch (<code>origin/main</code>, say), git’s record of where the remote is. Then <code>git merge</code> moves your own branch to match and rewrites the files in your working tree.</p>
+<p>The fetch worked. The merge found three paths it would have to overwrite: two untracked copies of files the new commits now tracked (the site’s folder and its manifest), and one tracked file edited on the server (the tunnel config). Git won’t overwrite work it can’t give back, so it printed an error, exited with status 1 and left HEAD where it was.</p>
+<p>Rebuilt in two throwaway repos, with one edited file and two untracked ones in the way, it looks like this:</p>
+<pre>error: Your local changes to the following files would be overwritten by merge:
+	deploy/tunnel.yml
+Please commit your changes or stash them before you merge.
+error: The following untracked working tree files would be overwritten by merge:
+	deploy/site.yaml
+	site/index.html
+Please move or remove them before you merge.
+Aborting</pre>
+<figure><img src="https://maimul.github.io/blog/005-deploy-green-shipped-nothing/medium/fig-1.png" alt="git pull is a fetch then a merge. The fetch from GitHub moved the remote-tracking branch on the server to the new commit. Three hand-made changes in the working tree blocked the merge, so it aborted and HEAD stayed on the old commit. docker build then read the old files."></figure>
+<p><em><strong>Half a pull is the worst kind.</strong> The fetch moved the remote-tracking branch, so <code>git log origin/&lt;branch&gt;</code> shows your new commit. HEAD, and the files the build reads, never moved. The green arrow worked. The red ones are what was in the way and the refused merge; the plain build arrow ran fine, on the old files. In the git status box, <code>??</code> marks an untracked path and <code>M</code> an edited one.</em></p>
+<h2>&amp;&amp; stops at a failure, if it ever hears about one</h2>
+<p>My note from that afternoon says the pull ran inside a <code>&amp;&amp;</code> chain whose later steps still succeeded. That doesn’t add up on its own: <code>&amp;&amp;</code> runs the next command only if the last one exited with status 0, and in my reproduction a bare <code>git pull --ff-only &amp;&amp;</code> stops cold. (<code>--ff-only</code> tells git to only fast-forward, moving the branch ahead to the new commits, and to fail if the branch has diverged.)</p>
+<p>Something between the pull and the <code>&amp;&amp;</code> must have hidden the failure. The likeliest suspect is a habit all over my earlier commands for that server: trimming each step’s output with <code>2&gt;&amp;1 | tail</code> (send the errors into the pipe too, and keep the last few lines), like this one from July, when it still ran Docker Compose:</p>
+<pre># run on the server over ssh
+cd ~/app &amp;&amp; git pull 2&gt;&amp;1 | tail -2 &amp;&amp; docker compose down -v 2&gt;&amp;1 | tail -2 &amp;&amp; docker compose up -d --build 2&gt;&amp;1 | tail -4</pre>
+<p>Here’s the catch: a pipeline’s exit status is its last command’s. <code>tail</code> prints its lines and exits with status 0, so the pipeline’s status is 0 and <code>&amp;&amp;</code> carries on. My reproduction, with one hand-made file in the way:</p>
+<pre>$ git pull --ff-only 2&gt;&amp;1 | tail -2 &amp;&amp; echo &quot;built $(cat app.txt)&quot;
+Aborting
+Updating &lt;old&gt;..&lt;new&gt;
+built v1</pre>
+<p>The last line the pull printed is <code>Updating</code> and two commit IDs. git writes that line to its normal output and the error to its error output; in a pipe, the normal output waits in a buffer until git exits, so it comes out last. Glance at the bottom of the output and it reads like progress.</p>
+<figure><img src="https://maimul.github.io/blog/005-deploy-green-shipped-nothing/medium/fig-2.png" alt="Top lane, the prime suspect rather than a recorded command: git pull ends with exit status 1, its output is piped to tail -2, which ends with exit status 0, so the pipeline&#x27;s status is 0, the &amp;&amp; continues and docker build runs on the old tree. Bottom lane, with set -o pipefail: the pipeline returns the pull&#x27;s exit status 1, the &amp;&amp; stops, and docker build never runs."></figure>
+<p><em><strong>The status, not the output, is what <code>&amp;&amp;</code> reads.</strong> In the top lane the pull’s failure is still on screen, but its exit status was replaced by <code>tail</code>’s before <code>&amp;&amp;</code> could see it. The bottom lane is the same command with one shell option set. Top lane: the prime suspect.</em></p>
+<blockquote>“A manual deploy that silently builds a stale checkout is worse than a failed one. It looks green and ships nothing.”</blockquote>
+<p>If it was the pipe, <code>set -o pipefail</code> would have caught it. The better fix is not to pipe the step that matters at all: pull on its own line, under <code>set -e</code> (stop the script at the first command that fails), and let it fail out loud.</p>
+<h2>A deploy that has to prove it shipped</h2>
+<p>My three rules from that afternoon are all in the script below: the pull gets its own line, the HEAD rule becomes check 2, and the image-and-pods rule becomes checks 3 and 4. Check 1 is new and runs before the pull: is the checkout clean? The old chain asked none of these questions, and each check can stop the deploy and say why.</p>
+<p>One caveat: an unchanged tree gives an unchanged image ID only with a warm build cache and a Dockerfile that builds the same way twice. The HEAD check is the guard; the image check is the alarm.</p>
+<figure><img src="https://maimul.github.io/blog/005-deploy-green-shipped-nothing/medium/fig-3.png" alt="Before: git pull refused unseen, docker build used the old tree, push :latest is not in my notes, rollout restart made the pods ready, and the deploy went green. After: four checks, each able to stop the deploy: the checkout is clean, HEAD equals the pushed commit, the image ID is new, and the pods run the pushed digest. Only then is it shipped."></figure>
+<p><em><strong>Same steps, four new questions.</strong> Before, a refused pull flowed through to a green result. After, the checkout is checked before the pull, each step after it ends by checking what it was supposed to change, and a no stops the deploy with a reason.</em></p>
+<h3>The script</h3>
+<p>Save it as <code>deploy.sh</code> on your laptop, set the names at the top, and run it on the server through <code>bash -s</code> (bash reads the script from its input), so a zsh login shell (see Case 3) never runs it. Its comments name the four checks. It rolls out to Kubernetes. For Docker Compose there’s no registry, so replace everything from <code>docker push</code> to the end with the “end of deploy.sh for Docker Compose” box below.</p>
+<p><strong>Save on your laptop:</strong> deploy.sh: ship exactly one commit, or stop and say why</p>
+<pre>#!/usr/bin/env bash
+# deploy.sh: ship exactly one commit, or stop loudly.
+# Run it from your laptop, right after git push:
+#   ssh server &quot;bash -s -- $(git rev-parse HEAD)&quot; \
+#     &lt; deploy.sh
+set -euo pipefail
+
+want=${1:?usage: deploy.sh &lt;commit you pushed&gt;}
+repo=~/app                   # checkout on the server
+ctx=.                        # build context in the repo
+img=localhost:5000/app/web   # image name, no tag
+ns=app                       # Kubernetes namespace
+dep=web                      # Deployment name
+ctr=web                      # its container
+sel=app=web                  # label selector for its pods
+
+die() { echo &quot;DEPLOY STOPPED: $*&quot; &gt;&amp;2; exit 1; }
+cd &quot;$repo&quot;
+
+# Check 1, a clean checkout: a drifted one stops here.
+drift=$(git status --porcelain)
+[ -z &quot;$drift&quot; ] || die &quot;local changes in the way.
+Move them aside (don&#x27;t delete them), then rerun:
+$drift&quot;
+
+# Pull on its own line. set -e makes a refusal fatal.
+git pull --ff-only
+
+# Check 2, HEAD: it must be the commit you pushed.
+head=$(git rev-parse HEAD)
+want=$(git rev-parse --verify &quot;$want^{commit}&quot;)
+[ &quot;$head&quot; = &quot;$want&quot; ] || die &quot;HEAD is $head, not $want&quot;
+
+# Build, then check 3, a new image. Compare with the last
+# deploy, not the last build, so a failed deploy can rerun.
+tag=$img:${head:0:12}
+old=$(docker image inspect -f &#x27;{{.Id}}&#x27; &quot;$img:deployed&quot; \
+  2&gt;/dev/null || true)
+docker build -t &quot;$tag&quot; -t &quot;$img:latest&quot; &quot;$ctx&quot;
+new=$(docker image inspect -f &#x27;{{.Id}}&#x27; &quot;$tag&quot;)
+[ &quot;$new&quot; != &quot;$old&quot; ] || die &quot;image did not change: $new&quot;
+docker push &quot;$tag&quot;
+digest=$(docker image inspect &quot;$tag&quot; \
+  -f &#x27;{{range .RepoDigests}}{{println .}}{{end}}&#x27; |
+  sed -n &quot;s|^$img@||p&quot;)
+[ -n &quot;$digest&quot; ] || die &quot;no registry digest for $tag&quot;
+
+# Roll out by tag, not by restart.
+kubectl -n &quot;$ns&quot; set image &quot;deployment/$dep&quot; &quot;$ctr=$tag&quot;
+kubectl -n &quot;$ns&quot; rollout status &quot;deployment/$dep&quot; \
+  --timeout=180s
+
+# Check 4, every pod running the digest you pushed.
+q=&#x27;{.items[*].status.containerStatuses&#x27;
+q+=&quot;[?(@.name==\&quot;$ctr\&quot;)].imageID}&quot;
+stale=1
+for try in $(seq 30); do
+  ids=$(kubectl -n &quot;$ns&quot; get pods -l &quot;$sel&quot; \
+    -o jsonpath=&quot;$q&quot;)
+  [ -n &quot;$ids&quot; ] || die &quot;no pods match $sel in $ns&quot;
+  stale=$(tr &#x27; &#x27; &#x27;\n&#x27; &lt;&lt;&lt;&quot;$ids&quot; |
+    grep -vc &quot;@$digest\$&quot; || true)
+  [ &quot;$stale&quot; -eq 0 ] &amp;&amp; break
+  sleep 2
+done
+[ &quot;$stale&quot; -eq 0 ] || die &quot;$stale pod(s) not on $digest&quot;
+
+# Remember what&#x27;s deployed, for the next run&#x27;s check 3.
+docker tag &quot;$tag&quot; &quot;$img:deployed&quot;
+echo &quot;DEPLOYED $want as $digest&quot;</pre>
+<p><strong>Laptop terminal:</strong> Push, then deploy exactly the commit you pushed</p>
+<pre>git push &amp;&amp; ssh server &quot;bash -s -- $(git rev-parse HEAD)&quot; &lt; deploy.sh</pre>
+<p><strong>In deploy.sh:</strong> The end of deploy.sh for Docker Compose, if compose.yaml runs the service from :latest</p>
+<pre># Roll out with Compose, then check 4.
+docker compose up -d web
+run=$(docker inspect -f &#x27;{{.Image}}&#x27; \
+  &quot;$(docker compose ps -q web)&quot;)
+[ &quot;$run&quot; = &quot;$new&quot; ] || die &quot;web runs $run, not $new&quot;
+
+# Remember what&#x27;s deployed, for the next run&#x27;s check 3.
+docker tag &quot;$tag&quot; &quot;$img:deployed&quot;
+echo &quot;DEPLOYED $want as $new&quot;</pre>
+<h3>How I know it stops</h3>
+<p>I ran the script against throwaway repos, a local registry and a stand-in for <code>kubectl</code> that answers the way a cluster would. I haven’t run it against a real cluster for this post. Seven setups, seven answers:</p>
+<p><em>What I set up</em></p>
+<h3>An untracked folder and an edited file on the server</h3>
+<p>What the script printed: stopped local changes in the way, then <code>M README.md</code> and <code>?? deploy/</code></p>
+<h3>A clean server and a new commit</h3>
+<p>What the script printed: deployed the commit, and the <code>sha256:</code> digest it pushed</p>
+<h3>A commit that only touched a file the image doesn’t include (here, the README)</h3>
+<p>What the script printed: stopped image did not change. That stop is on purpose: nothing new to ship</p>
+<h3>A push to a branch the server doesn’t track</h3>
+<p>What the script printed: stopped HEAD is one commit, not the one I passed in</p>
+<h3>Pods left on the old digest</h3>
+<p>What the script printed: stopped 1 pod(s) not on the pushed digest</p>
+<h3>A rerun after a rollout that failed</h3>
+<p>What the script printed: deployed check 3 compares with the last deploy, not the last build</p>
+<h3>A label selector that matches no pods</h3>
+<p>What the script printed: stopped no pods match</p>
+<h2>The backup that had never once succeeded</h2>
+<p>Two weeks later I stopped trusting my notes and looked at the cluster. A nightly backup job had failed on every run since it was applied. The database dumps were fine; the upload was not:</p>
+<pre>CRITICAL: Failed to create file system for &quot;&lt;remote&gt;:&lt;path&gt;&quot;: is a file not a directory</pre>
+<p>It reads like a path problem. The real cause: the Kubernetes Secret (where the job’s storage settings and keys live) still held its template placeholder instead of a real storage endpoint, so rclone, the tool that copies the dumps to storage, spent four minutes failing to resolve a host that can’t exist, then reported a path error. Nothing in it said unconfigured.</p>
+<p>The fix was a setup script that runs <code>rclone lsd</code> (list the target’s folders) against the target, from the same image the job uses, and won’t save a config the target hasn’t answered. Then a real backup, and a restore into a throwaway database, which passed. The line from my notes I keep coming back to: a scheduled job that has never succeeded looks exactly like one that succeeds nightly, from every angle except the artifact it was supposed to produce.</p>
+<h2>The rm that deleted nothing, successfully</h2>
+<p>The server’s <code>/var/log</code> was a small RAM disk, and old sysstat files had nearly filled it. I collected the names of the files older than seven days in a variable, <code>$del</code>, and deleted them over SSH. Trimmed to the lines that matter, and the list it printed:</p>
+<pre>ssh root@server &#x27;…
+  # $del: the sysstat files older than 7 days
+  rm -f -- $del …&#x27;
+
+deleting: sa01 … sar30</pre>
+<p>No error, exit status 0, and every file still there. The difference was the shell. <code>ssh host &#x27;command&#x27;</code> runs the command in the remote user’s login shell, and root’s login shell on that server is zsh. Unlike bash, zsh doesn’t split an unquoted variable into words, so <code>rm</code> got one argument: a single file name, dozens of names long, with spaces in it. No such file exists, and <code>-f</code> means a missing file isn’t an error.</p>
+<p>Under bash, one file at a time, the same job worked. Earlier the same day the quirk had hit my Mac, also zsh, but loudly: curl rejected a whole unsplit option string as one unknown option. Same bug, once loud and once silent. The silent one is the dangerous one.</p>
+<pre>$ for sh in bash zsh; do $sh -c &#x27;l=&quot;a b c&quot;; printf &quot;[%s]\n&quot; $l&#x27;; done
+[a]
+[b]
+[c]
+[a b c]</pre>
+<p>Three cases, one pattern: each command reported on itself, and nobody checked the result. That afternoon in August I deployed and got a green light. The script above won’t print DEPLOYED until a deploy passes four checks: a clean checkout, the commit I pushed, a new image, and pods running it. Green is allowed back. It just has to show its receipts.</p>
+<p>Case closed</p>
+<h2>A deploy went green and nothing changed: check these in order</h2>
+<h3>1. Is HEAD where you think it is?</h3>
+<p>On the server, compare HEAD with the remote. <code>[behind N]</code> means the pull didn’t land, whatever the output said.</p>
+<pre>git status -sb
+git rev-parse HEAD origin/main</pre>
+<h3>2. What’s in the way?</h3>
+<p><code>??</code> is a file git doesn’t track; <code>M</code> is a tracked file changed on the server.</p>
+<pre>git status --porcelain</pre>
+<h3>3. Move it aside, don’t delete it</h3>
+<p>I used a timestamped folder outside the repo. Inside git, a stash does the same job and keeps everything recoverable. Anything only the server should have, like my tunnel ID, belongs in a file outside the checkout, where the next pull can’t collide with it.</p>
+<pre>git stash push --include-untracked \
+  -m &quot;pre-pull $(date +%F-%H%M)&quot;
+git stash list</pre>
+<h3>4. Did the build make a new image?</h3>
+<p>Check the ID before and after the build. Same ID, same code.</p>
+<pre>docker image inspect -f &#x27;{{.Id}}&#x27; &lt;image&gt;:latest</pre>
+<h3>5. What are the pods actually running?</h3>
+<p>Compare the <code>sha256:</code> part with the digest <code>docker push</code> printed. Kubernetes calls the registry digest <code>imageID</code>; it isn’t Docker’s image ID.</p>
+<pre>kubectl -n &lt;ns&gt; get pods -l &lt;selector&gt; \
+  -o jsonpath=&#x27;{..imageID}&#x27;</pre>
+<h3>6. Does the exit status survive your pipes?</h3>
+<p>Start every script with <code>set -euo pipefail</code>, and don’t pipe the step that decides whether to carry on.</p>
+<h3>7. Which shell runs your SSH commands?</h3>
+<p>If it says zsh or fish, send scripts with <code>bash -s</code> or wrap them in <code>bash -c</code>.</p>
+<pre>ssh server &#x27;echo $SHELL&#x27;</pre>
+<h3>Key takeaways</h3>
+<ol><li><strong>Exit status 0 means “no complaint”, not “done”.</strong> Check the thing you wanted: the commit, the image, the file, the backup.</li><li><strong>Pull on its own line, and don’t build from a checkout you’ve edited by hand.</strong> A server’s working tree mirrors git only while nothing else touches it.</li><li><strong>Make “nothing changed” a failure.</strong> A deploy that ships the same image as last time should stop and say so.</li></ol>
+<h2>Where else a failure goes unseen</h2>
+<h3>GitHub Actions</h3>
+<p>A <code>run:</code> step that doesn’t name a <code>shell:</code> runs as <code>bash -e</code>, without <code>pipefail</code>, so <code>npm test | tee test.log</code> passes when the tests fail. Add <code>shell: bash</code> to the step, which runs it with <code>-eo pipefail</code>.</p>
+<h3>Makefiles</h3>
+<p>make runs each recipe line in its own shell and stops on a failure, but a line like <code>pytest | tee out.log</code> reports <code>tee</code>’s exit status. With <code>SHELL := bash</code>, start the line with <code>set -o pipefail;</code>. The neater <code>.SHELLFLAGS</code> needs GNU make 3.82 or later, and macOS ships 3.81.</p>
+<h3>cron</h3>
+<p>By default, cron logs only that a job started, and mails whatever the job prints to its owner, if mail works on that machine. The same trap as Case 2: a scheduled job that fails every night can look exactly like one that works.</p>
+<h2>Watch a failure go missing</h2>
+<p>The first block recreates the half pull in two throwaway repos in a temporary folder. Run it in bash or zsh: it prints <code>built v1</code>, the old code, even though the pull failed.</p>
+<p><strong>Any terminal with git:</strong> A failed pull, a pipe, and a build that runs anyway</p>
+<pre>cd &quot;$(mktemp -d)&quot;
+git init -q -b main origin &amp;&amp; cd origin
+git config user.email you@example.com
+git config user.name you
+echo v1 &gt; app.txt &amp;&amp; git add . &amp;&amp; git commit -qm one
+cd .. &amp;&amp; git clone -q origin server
+echo hand-copy &gt; server/site.yaml
+cd origin &amp;&amp; echo v2 &gt; app.txt &amp;&amp; echo tracked &gt; site.yaml
+git add . &amp;&amp; git commit -qm two &amp;&amp; cd ../server
+git pull --ff-only 2&gt;&amp;1 | tail -2 &amp;&amp; echo &quot;built $(cat app.txt)&quot;</pre>
+<p><strong>Any terminal:</strong> The rule underneath: prints 0, then 1</p>
+<pre>bash -c &#x27;false | tail -1; echo $?; set -o pipefail; false | tail -1; echo $?&#x27;</pre>
+<h2>Three questions for the case file</h2>
+<p><strong>Q1 git pull failed on the server, but git log origin/main -1 shows your new commit. Why?</strong></p>
+<p>A pull is a fetch, then a merge. The fetch moved <code>origin/main</code>; the merge refused, so HEAD stayed where it was.</p>
+<p><strong>Q2 Under set -e, does git pull | tail -1 &amp;&amp; build stop when the pull fails?</strong></p>
+<p>No. <code>set -e</code> and <code>&amp;&amp;</code> both see the pipeline’s exit status, which is <code>tail</code>’s exit status, 0. Add <code>pipefail</code>, or pull on its own line.</p>
+<p><strong>Q3 Why does rm -f $files end with exit status 0 under zsh when nothing was deleted?</strong></p>
+<p>zsh passes <code>$files</code> as one argument. No file has that name, and <code>-f</code> says a missing file isn’t an error.</p>
+<h2>Words from this issue</h2>
+<p><strong>Exit status</strong><br>The number a command returns when it ends. 0 means it didn’t report a failure.</p>
+<p><strong>Pipeline</strong><br>Commands joined by <code>|</code>. Its status is the last command’s, unless <code>pipefail</code> is set.</p>
+<p><strong>set -euo pipefail</strong><br>Bash options: stop on a failure, on an unset variable, and on a failure anywhere in a pipe.</p>
+<p><strong>Image ID, digest</strong><br>Docker’s ID for a built image, and the registry’s <code>sha256:…</code> address for one you pushed. Pods report the digest as <code>imageID</code>.</p>
+<p><strong>HEAD</strong><br>git’s name for the commit your checkout is on.</p>
+<p><strong>Untracked file</strong><br>A file in the folder that git doesn’t track. <code>git status -s</code> marks it <code>??</code>.</p>
+<p><strong>Manifest</strong><br>A file, usually YAML, that tells Kubernetes what to run, such as a Deployment.</p>
+<p><strong>Tunnel</strong><br>A link the server opens outwards that carries traffic from the internet back to it.</p>
+<p><strong>Secret</strong><br>A Kubernetes object that holds a job’s keys, passwords and similar settings.</p>
+<p><strong>2&gt;&amp;1</strong><br>Send a command’s error output to the same place as its normal output, such as into a pipe.</p>
+<p><strong>Drifted checkout</strong><br>A server’s copy of the repo that no longer matches git, because files were copied in or edited by hand.</p>
+<p><strong>Pod, Deployment, rollout</strong><br>Kubernetes: a pod runs a copy of your container; a Deployment says which image to run and how many pods; a rollout replaces old pods with new ones.</p>
+<p><strong>Word splitting</strong><br>The shell breaking an unquoted variable into separate arguments. bash does it; zsh doesn’t by default.</p>
+<h3>Sources and further reading</h3>
+<p><strong>git pull</strong><br><a href="https://git-scm.com/docs/git-pull">git-pull(1)</a>: a fetch, then a merge.</p>
+<p><strong>Pipelines</strong><br><a href="https://www.gnu.org/software/bash/manual/html_node/Pipelines.html">Bash manual: Pipelines</a>: a pipeline’s exit status.</p>
+<p><strong>set</strong><br><a href="https://www.gnu.org/software/bash/manual/html_node/The-Set-Builtin.html">Bash manual: The Set Builtin</a>: <code>-e</code>, <code>-u</code> and <code>-o pipefail</code>.</p>
+<p><strong>zsh</strong><br><a href="https://zsh.sourceforge.io/FAQ/zshfaq03.html">zsh FAQ, 3.1</a>: why <code>$var</code> stays one word.</p>
+<p><strong>rm -f</strong><br><a href="https://pubs.opengroup.org/onlinepubs/9799919799/utilities/rm.html">POSIX rm</a>: what <code>-f</code> forgives.</p>
+<p><strong>:latest</strong><br><a href="https://kubernetes.io/docs/concepts/containers/images/">Kubernetes: Images</a>: the <code>:latest</code> tag and <code>imagePullPolicy: Always</code>.</p>
+<p><strong>Rollout restart</strong><br><a href="https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_restart/">kubectl rollout restart</a>: new pods, same image.</p>
+<p><strong>Image IDs</strong><br><a href="https://docs.docker.com/reference/cli/docker/image/inspect/">docker image inspect</a>: reading <code>.Id</code> and <code>.RepoDigests</code>.</p>
+<p><strong>rclone lsd</strong><br><a href="https://rclone.org/commands/rclone_lsd/">rclone lsd</a>: a cheap way to prove a remote answers.</p>
+<p><strong>About this edition</strong><br>Server names, paths and file names in the commands are examples.</p>
+</article>
+</body>
+</html>

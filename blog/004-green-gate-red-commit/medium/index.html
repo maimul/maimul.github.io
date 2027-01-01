@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Guard That Couldn’t Read, So It Waved the Commit Through</title>
+<meta name="description" content="My AI coding agent was only allowed to commit code once the code passed my checks. One night the checks failed, the agent committed anyway, and the guard I&#x27;d built to stop exactly that did nothing. Here&#x27;s why, in plain words, and the rule that fixes it.">
+<meta name="author" content="Maimul">
+<meta name="robots" content="noindex">
+<meta property="og:type" content="article">
+<meta property="og:title" content="The Guard That Couldn’t Read, So It Waved the Commit Through">
+<meta property="og:description" content="My AI coding agent was only allowed to commit code once the code passed my checks. One night the checks failed, the agent committed anyway, and the guard I&#x27;d built to stop exactly that did nothing. Here&#x27;s why, in plain words, and the rule that fixes it.">
+<meta property="article:published_time" content="2026-10-24">
+<meta property="article:tag" content="claude-code">
+<meta property="article:tag" content="git-hooks">
+<meta property="article:tag" content="ai-coding-agents">
+<meta property="article:tag" content="ci">
+<meta property="article:tag" content="bash">
+<meta property="article:tag" content="fail-closed">
+<meta property="article:tag" content="incident-review">
+<meta property="article:tag" content="devops">
+<style>body{max-width:700px;margin:2rem auto;padding:0 1rem;font:18px/1.6 Georgia,serif}img{max-width:100%;height:auto}pre{overflow-x:auto;background:#f4f4f4;padding:1rem}</style>
+</head>
+<body>
+<article>
+<h1>The Guard That Couldn’t Read, So It Waved the Commit Through</h1>
+<p><em>My AI coding agent was only allowed to commit code once the code passed my checks. One night the checks failed, the agent committed anyway, and the guard I&#x27;d built to stop exactly that did nothing. Here&#x27;s why, in plain words, and the rule that fixes it.</em></p>
+<figure><img src="https://maimul.github.io/blog/004-green-gate-red-commit/cover.png" alt="The Guard That Couldn’t Read, So It Waved the Commit Through"></figure>
+<h3>TL;DR</h3>
+<p>My AI coding agent, Claude Code, committed code that had just failed my checks. The guard I’d put in front of it, a small script that has to approve every command first, let it through without a word. To spot a commit, the guard split each command into words with a tool that doesn’t understand heredocs, the shell feature my agent uses to pass a long commit message. The shell treats that message as plain text, but the tool read its apostrophes as quote marks. The commit command had five apostrophes. With an odd number, one quote never closed, so the guard couldn’t read the command, and it decided the command wasn’t a commit. The fix is one rule: when the guard can’t tell, it blocks.</p>
+<h3>Related to</h3>
+<p>AI coding agents · Claude Code hooks · Git · Shell scripts · Python · Incident review</p>
+<h3>What you’ll learn</h3>
+<ol><li>How to make Claude Code run your own script before every command an AI agent runs, so the script can block it.</li><li>Why exit code 2, the number that script hands back to Claude Code, blocks a command, and why exit code 1 lets it run by default.</li><li>How five apostrophes stopped my guard from reading a command, and the rule that fixes it, with code and four tests.</li><li>Why you test with the exact command that failed, not a shorter copy.</li></ol>
+<h3>Who it’s for</h3>
+<p>Anyone who lets an AI coding agent run commands in their code, and anyone who writes a script whose job is to block things.</p>
+<p><strong>Level:</strong> beginner to intermediate. The story needs no code. The fix has shell and Python you can copy.</p>
+<hr>
+<p>One night in September, my AI coding agent did exactly what I’d built a guard to stop. It ran my checks, the checks failed, and it committed the code anyway. The guard didn’t make a sound.</p>
+<p>Here’s the setup, because most of the names in this story are mine, not standards. I work with Claude Code, an AI agent that edits files and runs commands in my repo. Before any change is committed, saved into git’s history, it has to pass the same checks my CI server runs on every change I push: tests, a linter that flags suspect code, and a formatter that checks the layout. I keep them all in one script called <strong>preflight</strong>. It’s my own script, not a git or GitHub feature.</p>
+<p>The agent could forget to run preflight, or misread its result. So I added a <strong>guard</strong>. Claude Code is both the AI agent and the program the agent works in, and that program can run a script of yours before each command the agent runs. The script can block the command. Claude Code calls this a hook. My guard is a hook that asks: is this command a git commit? If it is, did preflight pass for exactly these files? To tell, it uses a <strong>fingerprint</strong> of the files, a short code that changes if any file changes. Preflight saves one when every check passes, and the guard compares it with a fresh one. If they don’t match, the guard blocks the commit.</p>
+<p>That night the guard let the commit through. A fix went in the same night. It closed a real hole, but not the one this commit used. I found the real hole three weeks later, and it came down to five apostrophes.</p>
+<p><strong>So how does a guard built to stop exactly this let it through?</strong></p>
+<hr>
+<h3>Explain it simply: The crumpled boarding pass</h3>
+<p>An airport gate scanner beeps green for a good boarding pass and red for a bad one. Hand a good gate attendant a crumpled pass the scanner can’t read, and they check it by hand. My guard decided a crumpled pass wasn’t a boarding pass at all, so it wasn’t its job, and waved the passenger onto the plane.</p>
+<h3>Who’s who: The cast, and where each comes from</h3>
+<ul><li><strong>Claude Code</strong> · an AI coding agent: Does the work. Owned its mistake within seconds.</li><li><strong>Preflight</strong> · my own script: Runs all my checks. Stops at the first one that fails.</li><li><strong>The guard</strong> · my script, run by Claude Code as a hook: Has to approve every command. Waved through anything it couldn’t read.</li><li><strong>shlex</strong> · part of Python: Splits a command into words. Gives up if a quote never closes.</li></ul>
+<h3>By the numbers</h3>
+<ul><li>5 apostrophes in the commit command. An odd number was enough to break the guard.</li><li>8 minutes from the bad commit to a fix, for a different hole.</li><li>3 weeks until I replayed the exact command and found the real hole.</li></ul>
+<h3>Correction</h3>
+<p>The bug report written that night blamed a different hole: the guard also let commits through when its fingerprint script failed. That hole was real, and that night’s fix closed it, but this commit never got that far. My own first theory, preflight deleting temporary files at the wrong moment, was wrong too: preflight had already stopped at its first step, the formatter check, and the guard never took a fingerprint for this commit.</p>
+<p><strong>Updated December 2026:</strong> an earlier version’s guard let a commit through when it came straight after <code>;</code>, <code>&amp;&amp;</code> or a bracket, as in <code>cd app&amp;&amp;git commit</code>. It now splits there too. The page also said exit code 1 always lets a command run; with <code>&quot;onFailure&quot;: &quot;block&quot;</code> it blocks. It said shlex reads every apostrophe as a quote mark; inside double quotes it doesn’t. And it said any git hook can stop a commit; only the ones that run before it can.</p>
+<hr>
+<h2>What I saw: the checks failed, then a commit</h2>
+<h3>Session log · September 2026 · seconds from the commit command · each line explained under it</h3>
+<p><strong>−16 s · agent:</strong> <code>git add -A &amp;&amp; ./preflight.sh &gt; &lt;preflight log&gt; 2&gt;&amp;1; echo &quot;preflight_exit=$?&quot;</code> (in the background)</p>
+<p><em>Stage all changes and run preflight. Claude Code runs this in the background and saves what it prints, which is one line: <strong>preflight_exit=0</strong> if every check passed, <strong>preflight_exit=1</strong> if any check failed. <code>$?</code> is the shell’s name for the exit code of the last command.</em></p>
+<p><strong>0 s · agent:</strong> <code>grep &quot;preflight_exit&quot; &lt;task output&gt; &amp;&amp; git commit -q -F - &lt;&lt;&#x27;EOF&#x27;</code><br>… a message a few dozen lines long, and a command that prints the new commit</p>
+<p><em>Search that saved output for <strong>preflight_exit</strong>. If the line is there, commit, with the message written below it.</em></p>
+<p><strong>+2 s · shell:</strong> preflight_exit=1<br>&lt;the new commit’s ID and subject line&gt;</p>
+<p><em>The line said preflight had failed. The commit happened anyway.</em></p>
+<p><strong>+12 s · agent:</strong> “I made an error there: my shell check only confirmed the grep found a line, not that it said zero. Preflight exited 1 and I committed anyway.”</p>
+<p><strong>+13 s · log:</strong> <code>==&gt; ruff format --check</code><br>1 file would be reformatted</p>
+<p><em>Preflight wrote this to its log before the commit. It shows up in the session only after the commit. It’s the check that failed: ruff, a Python formatter, wanted three lines of a test file joined into one.</em></p>
+<p>Two things went wrong here. First, the agent’s command. <code>grep</code>, a tool that finds lines containing some text, only answers “is the line there?”. The line was there. It just said <code>preflight_exit=1</code>, so the commit went ahead. The agent spotted that twelve seconds later. Second, my guard. It existed for exactly this moment, and it let the commit through without a word. That’s the part this post is about. The bad commit itself was harmless: three lines a formatter wanted joined into one. A guard that fails silently is not.</p>
+<h2>Eight minutes to a fix, three weeks to the real cause</h2>
+<p><strong>Earlier · incident:</strong> I’d copied my guard from an older one. When the original couldn’t read a command that contained <code>git commit</code>, it treated it as a commit. My copy treated it as not a commit.</p>
+<p><strong>Lesson:</strong> When you copy a guard, compare it with the original. The safe line is the easiest one to lose.</p>
+<p><strong>0 s · incident:</strong> The agent’s command finds the <code>preflight_exit</code> line and commits. The guard allows it without a word.</p>
+<p><strong>Lesson:</strong> Check what a result says, not just that there is one.</p>
+<p><strong>+38 s · dead end:</strong> The agent’s first guess is right: the apostrophes. Over the next 40 seconds it tests the guard with shorter commit messages. Three tries, three blocks. It drops the idea: “I cannot pin the bypass on a parsing bug.”</p>
+<p><strong>Lesson:</strong> Test with the exact input. Its closest test had one apostrophe fewer than the real command.</p>
+<p><strong>+2½ min · progress:</strong> It finds a different hole: when the fingerprint script fails, the guard also allows the commit.</p>
+<p><strong>Lesson:</strong> A real bug can still be the wrong suspect.</p>
+<p><strong>+8 min · fixed:</strong> That hole is fixed. The agent’s own commit command now refuses anything but <code>preflight_exit=0</code>.</p>
+<p><strong>3 weeks on · the turn:</strong> I replay the exact command from the session log against the guard as it was that night. The guard allows it.</p>
+<h2>How my guard decided, and the hole my commit used</h2>
+<p>Before the agent runs a command, Claude Code hands it to the guard. The guard answers by ending with a number, called an exit code. Exit code 0 means allow. Exit code 2 means block. To choose, my guard went through three steps, drawn below.</p>
+<p>First: is this a git commit? To answer, it used <strong>shlex</strong>, a library that comes with Python and splits a command into words the way a shell would. Then it took a fresh fingerprint of the files and compared it with the one preflight saved.</p>
+<p>The guard allowed things when unsure, on purpose. Most commands have nothing to do with git, and a guard that blocks them by mistake gets in the way. That’s fine until the command might be a commit. The guard I copied mine from made an exception there: a command it couldn’t read that contained <code>git commit</code> counted as a commit. My copy dropped that exception. In all, two holes turned “I can’t tell” into allowed.</p>
+<figure><img src="https://maimul.github.io/blog/004-green-gate-red-commit/medium/fig-1.png" alt="Claude Code hands the agent&#x27;s command to my guard first. The guard asks three questions: is it a git commit, read with Python&#x27;s shlex; take a fingerprint of the files; does it match the one preflight saved. Two of its exits turn I can&#x27;t tell into allowed: a command shlex can&#x27;t read, and a fingerprint script that fails. The bad commit&#x27;s command left through the first one, so the fingerprint step, the hole found and fixed that night, never ran for it. Only a fingerprint that doesn&#x27;t match is blocked; a match is allowed."></figure>
+<p><em><strong>Two amber holes, one blue path.</strong> Amber turns <em>I can’t tell</em> into <em>allowed</em>. My commit went through the first amber hole, so it never reached the second, the one fixed that night.</em></p>
+<h2>Why five apostrophes broke it</h2>
+<p>In a shell, an apostrophe starts a quoted piece of text, and the next apostrophe ends it. shlex follows the same rule. But my agent writes long commit messages with a <strong>heredoc</strong>, a shell way to pass several lines of text to a command. It looks like this: <code>git commit -q -F - &lt;&lt;&#x27;EOF&#x27;</code>, then the message, then a line that says <code>EOF</code>. The shell treats everything in between as plain text, so apostrophes in the message don’t matter. shlex doesn’t understand heredocs. To shlex, every apostrophe in the message is a quote mark, unless it sits inside double quotes.</p>
+<p>The real command had five apostrophes: two around <code>&#x27;EOF&#x27;</code>, and three in words like <em>job’s</em>. shlex pairs them up, and the fifth is left without a partner, a quote that never closes. shlex stops with an error: <code>No closing quotation</code>. My guard took that error to mean “not a commit”, and allowed the command.</p>
+<figure><img src="https://maimul.github.io/blog/004-green-gate-red-commit/medium/fig-2.png" alt="An example commit command with the same shape as the real one has five apostrophes: two around &#x27;EOF&#x27; on line 1, then one in each of three words like job&#x27;s in the message. shlex pairs them up as quotes, so the third and fourth make one quoted word across message lines, and the fifth is still open at the end. shlex gives up with an error, my guard reads that as not a commit and allows it silently with exit code 0, and the commit happens though preflight failed."></figure>
+<p><em><strong>Quote marks the shell ignores and shlex counts.</strong> With five apostrophes, the last one is still open when the command ends. That night’s closest test had four, an even number, so shlex could read it and the guard blocked it.</em></p>
+<p>Try it yourself, no guard needed. With four apostrophes, shlex splits the command into words. With three, it stops with an error.</p>
+<p><strong>Any terminal with python3:</strong> Even splits, odd fails</p>
+<pre>python3 - &lt;&lt;&#x27;PY&#x27;
+import shlex
+even = &quot;git commit -F - &lt;&lt;&#x27;EOF&#x27;\nCI&#x27;s and the job&#x27;s\nEOF&quot;
+odd = &quot;git commit -F - &lt;&lt;&#x27;EOF&#x27;\nit&#x27;s done\nEOF&quot;
+print(shlex.split(even)[:2])  # [&#x27;git&#x27;, &#x27;commit&#x27;]
+shlex.split(odd)  # ValueError: No closing quotation
+PY</pre>
+<blockquote>“When a guard can’t tell, it must block.”</blockquote>
+<h2>Make “I can’t tell” mean block</h2>
+<p>The fix is a rule more than a line of code. Until the guard is sure a command is not a commit, it treats it as one and checks it. If it can’t read a command, it assumes a commit. And once it’s checking, anything that goes wrong blocks the command and says why. Engineers call this failing closed.</p>
+<p>There’s one more trap: which exit code blocks. It played no part that night, because my old guard allowed with an explicit exit code 0. But it’s an easy trap if you’ve written git hooks before. Git has hooks of its own, scripts git runs at set moments. The ones it runs before a commit, such as pre-commit, stop the commit on any exit code other than 0. A Claude Code hook, by default, blocks only on exit code 2. Exit code 1, or a script that crashes, lets the command run. So a guard that’s safe as a git hook can let things through as a Claude Code hook. The <code>onFailure</code> setting in step 4 changes that default.</p>
+<p><em>How the script ends</em></p>
+<h3>exit code 0</h3>
+<p>As a git hook (pre-commit): commit goes ahead</p>
+<p>As a Claude Code hook: command goes ahead</p>
+<h3>exit code 2</h3>
+<p>As a git hook (pre-commit): commit stopped</p>
+<p>As a Claude Code hook: command blocked and the reason goes to the agent</p>
+<h3>exit code 1, or a crash</h3>
+<p>As a git hook (pre-commit): commit stopped</p>
+<p>As a Claude Code hook: command runs by default</p>
+<figure><img src="https://maimul.github.io/blog/004-green-gate-red-commit/medium/fig-3.png" alt="The fixed guard asks two questions. Is it certainly not a commit? Only then is it allowed; a command it can&#x27;t read counts as not sure and goes on to the check. Did preflight pass for these exact files? Only then is it allowed. Anything else, including a fingerprint script that fails, is blocked with a reason. If the guard itself crashes, can&#x27;t start or runs too long, Claude Code runs the command anyway unless onFailure is set to block."></figure>
+<p><em><strong>Two questions, and when unsure, block.</strong> Allowed means the guard ends with exit code 0; blocked means exit code 2. The band underneath is Claude Code’s own hole, which only the <code>onFailure</code> setting closes.</em></p>
+<p>Here’s the version I use now, in five steps: a script that fingerprints your files, two lines that save the fingerprint when preflight passes, the guard that compares the saved fingerprint with a fresh one, the setting that tells Claude Code to run the guard, and four tests. If you only want the rule, you can skip the code.</p>
+<h3>1. Take a fingerprint of your files</h3>
+<p>Preflight and the guard must agree on which files were checked. This script turns your last commit, your changes and any new files into one short code, the fingerprint. Change any file and the fingerprint changes. The <code>|| echo gone</code> line keeps it going if a temporary file disappears while it runs. Save it as <code>scripts/fingerprint.sh</code> and make it runnable with <code>chmod +x</code>.</p>
+<pre>#!/usr/bin/env bash
+# One fingerprint (a SHA-256 hash) of HEAD,
+# the diff and untracked files.
+set -euo pipefail
+ROOT=&quot;$(cd &quot;$(dirname &quot;${BASH_SOURCE[0]}&quot;)/..&quot; &amp;&amp; pwd)&quot;
+cd &quot;$ROOT&quot;
+{
+  git rev-parse HEAD 2&gt;/dev/null || echo no-head
+  git diff HEAD 2&gt;/dev/null || git diff --cached
+  git ls-files -o --exclude-standard | sort |
+    while IFS= read -r f; do
+      # A file can vanish mid-run: record it as
+      # &quot;gone&quot; instead of dying under set -e.
+      printf &#x27;%s &#x27; &quot;$f&quot;
+      { shasum -a 256 &quot;$f&quot; 2&gt;/dev/null |
+          cut -d&#x27; &#x27; -f1; } || echo gone
+    done
+} | shasum -a 256 | cut -d&#x27; &#x27; -f1</pre>
+<h3>2. Save the fingerprint when preflight passes</h3>
+<p>Add these lines at the very end of preflight. If any check failed, preflight stops before it gets here, so nothing is saved. The guard’s messages call the saved fingerprint the stamp.</p>
+<pre># The last lines of preflight.sh
+ROOT=&quot;$(git rev-parse --show-toplevel)&quot;
+&quot;$ROOT/scripts/fingerprint.sh&quot; &gt; &quot;$ROOT/.git/checks-passed&quot;
+echo &quot;preflight passed: safe to commit&quot;</pre>
+<h3>3. Write the guard: when unsure, it’s a commit</h3>
+<p>Claude Code passes the guard a little JSON on its standard input, with the command under <code>tool_input.command</code>, and sets <code>CLAUDE_PROJECT_DIR</code> to the folder the session started in. First, if the command doesn’t contain the word commit, allow it. Then read it with shlex, splitting at <code>;</code>, <code>&amp;&amp;</code>, <code>|</code> and brackets too: if it’s clearly not a git commit, allow it, and if shlex can’t read it, treat it as a commit. Last, compare the saved fingerprint with a fresh one, and block with a reason if anything is missing, fails or doesn’t match. Save it as <code>scripts/hooks/commit-guard.sh</code> and make it runnable with <code>chmod +x</code>.</p>
+<p>It protects against mistakes, not against someone trying to sneak past. A commit hidden inside <code>bash -c &quot;…&quot;</code> is just text to it.</p>
+<pre>#!/usr/bin/env bash
+# Claude Code PreToolUse hook, matcher &quot;Bash&quot;.
+# Blocks `git commit` until preflight passed for
+# this exact tree. Exit 2 blocks. By default ANY
+# other exit allows, so every unproven path ends
+# in block().
+set -uo pipefail
+ROOT=&quot;${CLAUDE_PROJECT_DIR:-$PWD}&quot;
+
+block() {
+  echo &quot;BLOCKED: $1&quot; &gt;&amp;2
+  echo &quot;Run ./preflight.sh, then commit.&quot; &gt;&amp;2
+  exit 2
+}
+
+input=&quot;$(cat)&quot;
+
+# 1. Cheap filter: only a sure &quot;no&quot; exits 0.
+case &quot;$input&quot; in *commit*) ;; *) exit 0 ;; esac
+
+# 2. Is it a commit? Only a clear &quot;other&quot; escapes.
+kind=&quot;$(printf &#x27;%s&#x27; &quot;$input&quot; | python3 -c &#x27;
+import json, shlex, sys
+
+def kind(cmd):
+    # Split like a shell, and at ; &amp;&amp; | ( ) too.
+    lex = shlex.shlex(cmd, posix=True,
+                      punctuation_chars=True)
+    lex.whitespace_split = True
+    lex.commenters = &quot;&quot;
+    try:
+        w = list(lex)
+    except ValueError:  # unbalanced quotes
+        return &quot;commit&quot;
+    opt = {&quot;-C&quot;, &quot;-c&quot;, &quot;--git-dir&quot;, &quot;--work-tree&quot;}
+    for i, t in enumerate(w):
+        if t.rsplit(&quot;/&quot;, 1)[-1] != &quot;git&quot;:
+            continue
+        j = i + 1
+        while j &lt; len(w) and w[j].startswith(&quot;-&quot;):
+            j += 2 if w[j] in opt else 1
+        if j &lt; len(w) and w[j] == &quot;commit&quot;:
+            return &quot;commit&quot;
+    return &quot;other&quot;
+
+print(kind(json.load(sys.stdin)[&quot;tool_input&quot;][&quot;command&quot;]))
+&#x27;)&quot;
+[ &quot;$kind&quot; = &quot;other&quot; ] &amp;&amp; exit 0
+
+# 3. In scope now. Every failure below blocks.
+stamp=&quot;$ROOT/.git/checks-passed&quot;
+[ -s &quot;$stamp&quot; ] || block &quot;no preflight stamp&quot;
+now=&quot;$(&quot;$ROOT/scripts/fingerprint.sh&quot;)&quot; \
+  || block &quot;could not take a fingerprint&quot;
+[ -n &quot;$now&quot; ] || block &quot;empty fingerprint&quot;
+[ &quot;$now&quot; = &quot;$(cat &quot;$stamp&quot;)&quot; ] \
+  || block &quot;preflight has not passed for this tree&quot;
+exit 0</pre>
+<h3>4. Tell Claude Code to run it</h3>
+<p>Add this to <code>.claude/settings.json</code> in your repo. <code>PreToolUse</code> means “before the agent uses a tool”, and <code>&quot;matcher&quot;: &quot;Bash&quot;</code> narrows that to shell commands, which is how the agent commits. <code>&quot;onFailure&quot;: &quot;block&quot;</code> (Claude Code v2.1.295 or later) also blocks when the guard itself fails: it ends with any exit code other than 0 or 2, crashes, won’t start or runs too long. A broken guard then blocks every command until you fix it. That’s on purpose: you’ll notice.</p>
+<pre>{
+  &quot;hooks&quot;: {
+    &quot;PreToolUse&quot;: [
+      {
+        &quot;matcher&quot;: &quot;Bash&quot;,
+        &quot;hooks&quot;: [
+          {
+            &quot;type&quot;: &quot;command&quot;,
+            &quot;command&quot;: &quot;\&quot;$CLAUDE_PROJECT_DIR\&quot;/scripts/hooks/commit-guard.sh&quot;,
+            &quot;onFailure&quot;: &quot;block&quot;
+          }
+        ]
+      }
+    ]
+  }
+}</pre>
+<h3>5. Prove it blocks: try to break it</h3>
+<p>Run this from your repo root. It works in a temporary folder, so your real files aren’t touched. Each test prints the guard’s exit code. You want exit code 0 for the first test and exit code 2 for the other three. The third test is the shape that got past my old guard. The fourth uses a fingerprint script that always fails. My old guard printed exit code 0 for all four: the third went through the can’t-read hole (hole 1), and the second and fourth through the fingerprint hole (hole 2), because the temporary folder has no working fingerprint script.</p>
+<p><strong>Repo root, bash or zsh:</strong> Four tests: want exit codes 0, 2, 2, 2</p>
+<pre>g=scripts/hooks/commit-guard.sh   # or your hook
+t=$(mktemp -d); mkdir -p &quot;$t/.git&quot; &quot;$t/scripts&quot;
+run() { CLAUDE_PROJECT_DIR=&quot;$t&quot; &quot;$g&quot; &gt;/dev/null 2&gt;&amp;1
+        echo &quot;$1: exit $?&quot;; }
+
+echo &#x27;{&quot;tool_input&quot;:{&quot;command&quot;:&quot;ls&quot;}}&#x27; | run &quot;ls (want 0)&quot;
+echo &#x27;{&quot;tool_input&quot;:{&quot;command&quot;:&quot;git commit -m x&quot;}}&#x27; \
+  | run &quot;commit, no stamp (want 2)&quot;
+run &quot;odd apostrophes (want 2)&quot; &lt;&lt;&#x27;JSON&#x27;
+{&quot;tool_input&quot;:{&quot;command&quot;:&quot;git commit -F - &lt;&lt;&#x27;EOF&#x27;\nit&#x27;s done\nEOF&quot;}}
+JSON
+echo stamp &gt; &quot;$t/.git/checks-passed&quot;
+printf &#x27;#!/bin/sh\nexit 1\n&#x27; &gt; &quot;$t/scripts/fingerprint.sh&quot;
+chmod +x &quot;$t/scripts/fingerprint.sh&quot;
+echo &#x27;{&quot;tool_input&quot;:{&quot;command&quot;:&quot;git commit -m x&quot;}}&#x27; \
+  | run &quot;fingerprint fails (want 2)&quot;</pre>
+<p>Eight minutes after the bad commit, the agent ran its next commit command. This one didn’t stop at finding the line. It read the number in it, and if the number wasn’t 0, it printed <code>REFUSING TO COMMIT</code> and stopped. That’s the rule for any check: read the answer, and when you can’t read it, refuse.</p>
+<p>Finding revised</p>
+<h2>A guard let something through: check these in order</h2>
+<h3>1. Find every place it allows</h3>
+<p>Unless the hook sets <code>&quot;onFailure&quot;: &quot;block&quot;</code>, any exit code other than exit code 2 allows, crashes included. Each one should mean “certainly not a commit” or “preflight passed”. If one means “I couldn’t tell”, that’s your hole. Start with the explicit ones:</p>
+<pre>grep -n &#x27;exit 0&#x27; scripts/hooks/*.sh</pre>
+<h3>2. Replay the exact command, then try to break it</h3>
+<p>Copy the real command from the session log into a file, not a shorter version. Claude Code keeps each session’s log as a <code>.jsonl</code> file under <code>~/.claude/projects/</code>, and the command sits in the input of the agent’s tool call. Feed it to the guard as JSON, the way Claude Code does. Then run the four tests.</p>
+<pre>python3 -c &#x27;import json,sys
+print(json.dumps({&quot;tool_input&quot;:
+  {&quot;command&quot;: open(sys.argv[1]).read()}}))&#x27; cmd.txt \
+  | scripts/hooks/commit-guard.sh; echo &quot;exit $?&quot;</pre>
+<h3>3. Make every exit explain itself</h3>
+<p>Print a reason whenever the guard blocks. When it allows a command, the agent never sees what it printed, so while you debug, write each allow to a log file.</p>
+<pre>log() { printf &#x27;%s %s\n&#x27; &quot;$(date +%T)&quot; &quot;$*&quot; \
+  &gt;&gt; &quot;$ROOT/.git/guard.log&quot;; }
+log &quot;allow: not a commit&quot;</pre>
+<h3>4. Read the number, not the line</h3>
+<p>This goes in the agent’s own commit command, before <code>git commit</code>, not in the guard. Take the number out of the line, and refuse anything that isn’t exactly 0, including a missing line.</p>
+<pre>ec=$(grep -o &#x27;preflight_exit=[0-9]*&#x27; pf.log | cut -d= -f2)
+[ &quot;$ec&quot; = &quot;0&quot; ] || { echo &quot;REFUSING TO COMMIT&quot;; exit 1; }</pre>
+<h3>5. Fix every copy</h3>
+<p>If the guard lives in several repos, fix the one the others were copied from first, then compare each copy with it.</p>
+<pre>diff ../source-repo/scripts/hooks/commit-guard.sh \
+     scripts/hooks/commit-guard.sh</pre>
+<h3>Key takeaways</h3>
+<ol><li><strong>When a guard can’t tell, it must block.</strong> Allow only when certain: certainly not a commit, or preflight passed. Everything else is blocked, with a reason.</li><li><strong>Test with the exact input.</strong> A shorter test message made the real cause look innocent. The real command exposed it on the first run.</li><li><strong>A fix isn’t done until every copy has it.</strong> Copies drift. Mine had lost the one safe line its original had.</li></ol>
+<h2>What this taught me about guarding an AI agent</h2>
+<h3>Its mistakes look like checks</h3>
+<p>The agent put the check and the commit in one command, so nobody, the agent included, looked at the result before the commit ran. A person could write that command too. An agent writes it fast, at any hour, with no one watching.</p>
+<h3>Silent failure is the worst kind</h3>
+<p>A guard that blocks by mistake gets noticed in minutes, because you can’t work. A guard that allows by mistake gets noticed only when the thing it guards against actually happens.</p>
+<h3>Attack your own guards</h3>
+<p>Seeing a guard handle normal commands proves little. Feed it strange input and a broken fingerprint script, as the four tests above do.</p>
+<h2>Words from this issue, and where each comes from</h2>
+<p><strong>Commit · git</strong><br>Saving a snapshot of your changes into git’s history.</p>
+<p><strong>CI · general</strong><br>Checks a server runs automatically on every change you push.</p>
+<p><strong>Preflight · my own script</strong><br>Runs CI’s checks on my machine before a commit.</p>
+<p><strong>preflight_exit · my own label</strong><br>The line printed when preflight finished. <code>preflight_exit=0</code> means every check passed; <code>preflight_exit=1</code> means at least one failed.</p>
+<p><strong>Guard · my own name</strong><br>My script that allows or blocks each command before the agent runs it. Claude Code calls it a hook.</p>
+<p><strong>Hook · Claude Code</strong><br>A script of yours that Claude Code runs at set moments, for example before each command (a PreToolUse hook). By default, exit code 2 is the only exit code that blocks; with <code>onFailure</code> set to <code>&quot;block&quot;</code>, any exit code other than 0 blocks too. It can also block by printing a JSON “deny” decision, which my guard doesn’t do. Git has hooks too: a pre-commit hook stops the commit on any exit code other than 0.</p>
+<p><strong>Fingerprint · general (a hash)</strong><br>A short code computed from files. Change one character and the code changes.</p>
+<p><strong>Stamp · my own name</strong><br>The saved fingerprint: what preflight writes when every check passes.</p>
+<p><strong>onFailure · Claude Code</strong><br>A hook setting. <code>&quot;block&quot;</code> means a hook that fails also blocks: one that ends with an exit code other than 0 or 2, crashes, won’t start or runs too long.</p>
+<p><strong>Exit code · shell</strong><br>The number a program ends with. 0 means success; any other number means some kind of failure.</p>
+<p><strong>grep · shell tool</strong><br>Finds lines that contain some text.</p>
+<p><strong>Heredoc · shell:</strong> <code>&lt;&lt;&#x27;EOF&#x27;</code> … <code>EOF</code>: a way to pass several lines of text to a command.</p>
+<p><strong>shlex · Python</strong><br>Splits a command into words the way a shell would. A quote that never closes is an error.</p>
+<h3>Sources and further reading</h3>
+<p><strong>Hook exit codes</strong><br><a href="https://code.claude.com/docs/en/hooks">Claude Code hooks reference</a>: exit code 2 blocks, by default other failures don’t, and <code>onFailure</code> can make them block.</p>
+<p><strong>Git hooks</strong><br><a href="https://git-scm.com/docs/githooks">githooks(5)</a>: a <code>pre-commit</code> hook that exits non-zero aborts the commit.</p>
+<p><strong>Bash</strong><br><a href="https://www.gnu.org/software/bash/manual/html_node/The-Set-Builtin.html">The Set builtin</a>: <code>-e</code>, <code>-u</code> and <code>pipefail</code>.</p>
+<p><strong>The parser</strong><br><a href="https://docs.python.org/3/library/shlex.html">Python shlex</a>: shell-style splitting, and what it doesn’t know about.</p>
+<p><strong>Fail-safe, fail-secure</strong><br><a href="https://en.wikipedia.org/wiki/Fail-safe">Fail-safe</a>: why fail-secure is also called fail-closed.</p>
+</article>
+</body>
+</html>

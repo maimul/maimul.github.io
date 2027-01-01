@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eleven Rules, None Receiving</title>
+<meta name="description" content="I moved a domain&#x27;s email from Cloudflare to Google Workspace. Twelve days later, eleven routing rules were still switched on and not one of them was getting mail. Here&#x27;s how a domain&#x27;s email really works, and how to move it without losing addresses.">
+<meta name="author" content="Maimul">
+<meta name="robots" content="noindex">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Eleven Rules, None Receiving">
+<meta property="og:description" content="I moved a domain&#x27;s email from Cloudflare to Google Workspace. Twelve days later, eleven routing rules were still switched on and not one of them was getting mail. Here&#x27;s how a domain&#x27;s email really works, and how to move it without losing addresses.">
+<meta property="article:published_time" content="2026-12-28">
+<meta property="article:tag" content="email">
+<meta property="article:tag" content="dns">
+<meta property="article:tag" content="mx-records">
+<meta property="article:tag" content="google-workspace">
+<meta property="article:tag" content="cloudflare-email-routing">
+<meta property="article:tag" content="spf">
+<meta property="article:tag" content="dkim">
+<meta property="article:tag" content="dmarc">
+<style>body{max-width:700px;margin:2rem auto;padding:0 1rem;font:18px/1.6 Georgia,serif}img{max-width:100%;height:auto}pre{overflow-x:auto;background:#f4f4f4;padding:1rem}</style>
+</head>
+<body>
+<article>
+<h1>Eleven Rules, None Receiving</h1>
+<p><em>I moved a domain&#x27;s email from Cloudflare to Google Workspace. Twelve days later, eleven routing rules were still switched on and not one of them was getting mail. Here&#x27;s how a domain&#x27;s email really works, and how to move it without losing addresses.</em></p>
+<figure><img src="https://maimul.github.io/blog/024-eleven-rules-none-receiving/cover.png" alt="Eleven Rules, None Receiving"></figure>
+<h3>TL;DR</h3>
+<p>A domain’s <strong>MX records</strong> decide which mail service receives everything sent to it, and only that service’s list of addresses counts. When I moved the MX records from Cloudflare Email Routing to Google Workspace, my eleven routing rules (ten forwarding mail, one handing it to a small program) stayed enabled at Cloudflare and stopped receiving. Three addresses kept working because Google happened to have the same names; eight had no counterpart. The fix was to create them at Google, six as aliases (extra names on my mailbox) and two as groups (addresses with members), and to test each one from an outside account.</p>
+<h3>Related to</h3>
+<p>Email · DNS · MX records · Google Workspace · Cloudflare Email Routing · SPF · DKIM · DMARC</p>
+<h3>What you’ll learn</h3>
+<ol><li>How MX records pick the one service that receives a domain’s mail, and why rules anywhere else go quiet.</li><li>The difference between a user alias, a group, a user alias domain and a secondary domain in Google Workspace.</li><li>Why <code>abuse@</code> and <code>postmaster@</code> need groups, and why the error you get while creating them is expected.</li><li>What SPF, DKIM and DMARC each check, in plain words.</li></ol>
+<h3>Who it’s for</h3>
+<p>Anyone who owns a domain and gets mail on it, especially if you’re moving between a forwarding service and a mailbox provider.</p>
+<p><strong>Level:</strong> beginner. It helps if you’ve edited a DNS record once.</p>
+<hr>
+<p>A test alert from my monitoring service had failed to arrive. Around the same time I asked a simple question: which email addresses do I have on this domain, and do they all work? I expected a list with ticks beside it.</p>
+<p>The domain, which I’ll call <code>shop.example</code>, belongs to a side project. Its mail used to go through Cloudflare Email Routing, a free service that forwards mail for your domain to a mailbox you already have. It can also send mail from my website’s contact form, which runs at Cloudflare. I had written eleven rules there: <code>hello@</code>, <code>support@</code>, <code>ops@</code> and eight more. All eleven were enabled.</p>
+<p>Then I looked at the status above them. Cloudflare called the domain <strong>misconfigured</strong>: its mail records no longer matched the ones Cloudflare expects. Twelve days earlier I had moved its mail to Google Workspace, Google’s paid email for your own domain.</p>
+<p><strong>If every rule was on, where had the mail been going?</strong></p>
+<hr>
+<h3>Explain it simply: The sign on the road</h3>
+<p>Picture a town with one road sign that says “Post this way”. Every van follows it to a sorting office, and the staff there check their own list of names. Turn the sign towards a new office and every van goes there instead. The old office can keep its instructions pinned to the wall. No letters arrive to follow them.</p>
+<h3>Who works in the post</h3>
+<ul><li><strong><strong>The road sign: MX records</strong></strong> (decides everything): Lines in your domain’s public DNS that name its mail servers.</li><li><strong><strong>The old office: Email Routing</strong></strong> (bypassed): Cloudflare’s forwarding service. Rules on, no vans.</li><li><strong><strong>The new office: Google Workspace</strong></strong> (receiving): Delivers to the names on its own list. It has never seen the old office’s rules.</li></ul>
+<h3>By the numbers</h3>
+<ul><li>11 rules still enabled at the old service</li><li>3 addresses that kept working because the names also existed at Google</li><li>8 addresses with nothing behind them</li><li>12 days before I noticed</li></ul>
+<h3>Correction</h3>
+<p>I first took the quiet as good news: nothing had come in on those addresses, so nobody had written. That doesn’t follow. When a mail server refuses an unknown address, the notice, called a bounce, goes back to <strong>the sender</strong>. The owner of the domain sees nothing at all.</p>
+<p><strong>Updated December 2026:</strong> an earlier version told you to make sure your SPF record was still there after you disable Email Routing; disabling can delete it, so step 8 now says to publish it again if it has gone. It had alias copying backwards: names added on the main domain appear on the second one, not the other way round. It gave Cloudflare’s two different orders for leaving Email Routing without saying its guides disagree. And it called all eleven rules forwarding rules, though one handed mail to a program.</p>
+<hr>
+<h2>Who decides where your mail goes?</h2>
+<p>When someone writes to <code>ops@shop.example</code>, their mail server looks only at the part after the @. It asks DNS, the internet’s public address book, for that domain’s <strong>MX records</strong>. MX stands for mail exchanger. Each record names a server and gives it a priority number, and the lowest is tried first.</p>
+<p>The sending server then connects to that machine and hands over the message. Only now does the part before the @ matter: the receiving service checks its own list and accepts or refuses the name.</p>
+<p>So an address needs two things: MX records that lead to a service, and that service knowing the name. Cloudflare knew all eleven names. The MX records led to Google.</p>
+<p>So mail to <code>ops@</code> went to Google, which had no such name. A service in that position normally refuses the message and the sender gets the notice. I got nothing, which is why it took me twelve days.</p>
+<p>In the move, Google’s MX records replaced Cloudflare’s, but I left Email Routing switched on for the contact form. So the rules were still there, each one marked enabled, with no mail coming to them.</p>
+<figure><img src="https://maimul.github.io/blog/024-eleven-rules-none-receiving/medium/fig-1.png" alt="A sender writes to ops at shop.example. The sending server asks DNS for the MX records, which name Google. The message goes to Google Workspace, which checks its own list of names. Hello, security and dmarc are on the list. Ops is not. Cloudflare Email Routing still has eleven enabled rules, including one for ops, but no mail reaches it since the MX records changed."></figure>
+<p><em><strong>The MX records choose the office; the office checks its own list.</strong> A rule at the other office can be perfectly correct and never run.</em></p>
+<blockquote>“An address exists only where the MX records point.”</blockquote>
+<h2>Which addresses survived, and why?</h2>
+<p>Three of the eleven kept working, by luck. My main domain, <code>studio.example</code>, already had its mail at Google, and these three names already existed there. Google was copying them across. I’ll explain that copying next.</p>
+<p><em>Rule at Cloudflare</em></p>
+<h3>hello security dmarc</h3>
+<p>At Google after the move: already there</p>
+<p>What I created: Nothing. The names existed on the main domain.</p>
+<h3>support privacy billing admin ops</h3>
+<p>At Google after the move: missing</p>
+<p>What I created: Five aliases on my mailbox.</p>
+<h3>bugs</h3>
+<p>At Google after the move: missing</p>
+<p>What I created: An alias. The old rule handed mail to a small program running at Cloudflare, which Google can’t do.</p>
+<h3>abuse postmaster</h3>
+<p>At Google after the move: missing</p>
+<p>What I created: Two groups. Google refuses these names as aliases.</p>
+<p>The one that worried me was <code>ops@</code>, where my monitoring service sends its alerts. That explained the failed test. The address meant to tell me something was broken was itself broken.</p>
+<h2>Alias, group, alias domain, secondary domain: which is which?</h2>
+<p>These four are Google Workspace’s own terms, and the similar names caught me out.</p>
+<p>A <strong>user alias</strong> is an extra name on one person’s mailbox. Mail to <code>ops@</code> lands in my normal inbox. Google allows up to 30 per user at no extra cost.</p>
+<p>A <strong>group</strong> is an address of its own with a list of members. Mail to it is passed to every member, and the group has settings for who may write to it.</p>
+<p>A <strong>user alias domain</strong> is a whole second domain that copies the first. If <code>shop.example</code> is an alias domain of <code>studio.example</code>, everyone at <code>studio.example</code> gets the same name at <code>shop.example</code>. In my account the extra aliases and the groups were copied too.</p>
+<p>A <strong>secondary domain</strong> is a separate list. It has its own users, and you normally pay for each one.</p>
+<p>Mine was an alias domain. To give <code>shop.example</code> six new names, I had to add them to my user on <code>studio.example</code>, and Google copied them across. I hadn’t wanted them on the main domain, so I removed them. Then I learned that the <strong>Admin console</strong>, Google’s settings site for a Workspace account, offers no third option: on an alias domain, a name exists on both or on neither. A few spare names on the main domain cost me nothing, so I added them back, on purpose this time.</p>
+<figure><img src="https://maimul.github.io/blog/024-eleven-rules-none-receiving/medium/fig-2.png" alt="Two ways to add shop.example to Google Workspace. As a user alias domain, each name on studio.example is copied to shop.example, so adding ops to one adds it to both and removing it removes both. As a secondary domain, studio.example and shop.example each have their own list, so ops can exist on shop.example alone, and each user there is normally paid for."></figure>
+<p><em><strong>An alias domain is a mirror.</strong> Choose it when the same people answer both domains. Choose a secondary domain when the second one needs names of its own. Google’s help pages describe no direct switch: you remove the domain, then add it back as the other kind.</em></p>
+<h2>Why won’t Google give me abuse@?</h2>
+<p>Some names mean the same thing on every domain. The email standard says a server that accepts mail must accept <code>postmaster@</code>, so there’s always someone to tell about delivery trouble. By long convention, <code>abuse@</code> is where strangers report spam coming from your domain.</p>
+<p>Google keeps both names back and monitors what arrives at <code>abuse@</code>. You can’t use them as aliases. You can create a group with each name in the Admin console and add yourself as a member.</p>
+<p>I did, and both times Google said it couldn’t save the settings. That looks like a failure. Google’s help page describes this exact message, “Settings weren’t saved because an error occurred,” and says the groups are still created. Mine were.</p>
+<p>There’s a catch. The same page says you <strong>can’t change the settings</strong> of these two groups later; you can only change who’s in them. So while you create the group, tick <strong>External</strong> in the <strong>Who can post</strong> row of its access settings. External means anyone outside your organisation, which is Google’s word for everyone in your Workspace account. Without it, the strangers the group exists for can’t reach it. Then open the group and check the tick is still there. Mine was, and my outside test letters later reached both groups.</p>
+<h2>What do SPF, DKIM and DMARC have to do with it?</h2>
+<p>MX is about mail coming <strong>in</strong>. The other three are about mail going <strong>out</strong> in your name. Anyone can type your domain in a From line, so receiving servers look up three records in your DNS to judge whether a message is really yours.</p>
+<p><strong>SPF</strong> (Sender Policy Framework) is a guest list: the servers allowed to send for your domain. A domain may have only one SPF record. If two services send for you, both go in that one record. Mine names both Cloudflare and Google.</p>
+<p><strong>DKIM</strong> (DomainKeys Identified Mail) is a seal. The sending service signs each message with a private key, and the matching public key sits in your DNS. A valid seal shows that the signed parts weren’t changed on the way. Each service has its own key, filed under a name called a <strong>selector</strong>.</p>
+<p><strong>DMARC</strong> (Domain-based Message Authentication, Reporting and Conformance) is the instruction sheet. A message passes when SPF or DKIM passes for the domain the recipient sees in the From line (by default, a subdomain of it counts too). For messages that fail, your record asks receivers to deliver anyway (<code>none</code>), treat as suspicious (<code>quarantine</code>) or refuse (<code>reject</code>). It can also name an address for reports, which is what <code>dmarc@</code> was for.</p>
+<figure><img src="https://maimul.github.io/blog/024-eleven-rules-none-receiving/medium/fig-3.png" alt="A message claims to come from shop.example. The receiving server asks: SPF, did an allowed server send it? DKIM, is the seal valid? DMARC, did either one pass for the domain in the From line? If yes, the message passes DMARC. If no, the policy says deliver anyway, quarantine or reject."></figure>
+<p><em><strong>None of the three brings mail in.</strong> You can have perfect SPF, DKIM and DMARC and still receive nothing, because receiving depends on MX and the address list.</em></p>
+<h2>From a quiet inbox to nine test letters</h2>
+<p><strong>The list · incident:</strong> Cloudflare showed eleven enabled rules and one status word: misconfigured.</p>
+<p><strong>Lesson:</strong> “Enabled” says a rule may run. It doesn’t say mail reaches it.</p>
+<p><strong>The sign · the clue:</strong> I asked two public resolvers, servers that answer DNS lookups for anyone, for the MX records. Both named only Google.</p>
+<p><strong>Lesson:</strong> Start with what the outside world sees, then open the dashboards.</p>
+<p><strong>The knock · dead end:</strong> I tried asking Google’s mail server directly which addresses it accepts. The connection timed out: my home internet blocks port 25, the port mail servers use between themselves.</p>
+<p><strong>Lesson:</strong> Many home connections block port 25. A timeout there says nothing about your mail setup.</p>
+<p><strong>The copies · dead end:</strong> I added six aliases, took them out when I saw they had to live on my main domain too, then accepted the copies and put them back.</p>
+<p><strong>Lesson:</strong> Find out which kind of second domain you have before you add names to it.</p>
+<p><strong>The boxes · progress:</strong> I made <code>abuse@</code> and <code>postmaster@</code> as groups, with External ticked under Who can post in the form. Both showed the error; both existed.</p>
+<p><strong>The letters · fixed:</strong> From an account outside my organisation I sent nine emails, one per address: the eight new ones plus <code>security@</code>, one of the three survivors, which I had never seen receive anything. Each subject named the address it was testing. Seven reached the inbox. The two sent to groups were in Spam. None bounced, and my monitoring service’s next test alert reached <code>ops@</code>.</p>
+<p><strong>Lesson:</strong> Put the address in the subject. When nine names share one inbox, it’s the quickest way to tell them apart.</p>
+<h2>Move a domain’s mail without losing an address</h2>
+<p>Do steps 1 to 4 before you change the MX records. If you’ve already moved, start at step 1 anyway. The DNS checks use <code>dig</code>, a DNS lookup tool that comes with macOS and is in the <code>dnsutils</code> or <code>bind-utils</code> package on Linux; <code>+short</code> makes it print only the answer. Replace <code>shop.example</code> with your domain.</p>
+<h3>1. List every address on the old side</h3>
+<p>Copy the names out of the old service, including any that run a program or go to a shared mailbox. On Cloudflare they’re under Email Routing, in the routing rules, or you can ask the API. Cloudflare calls a domain a zone. Before you run it, set two shell variables: <code>ZONE_ID</code>, the ID on the zone’s overview page, and <code>CF_API_TOKEN</code>, an API token allowed to read Email Routing rules. <code>jq</code> is a separate tool that reads JSON.</p>
+<p>In the output, <code>catch-all</code> is the rule for every name you didn’t list. The API returns at most 50 rules a page; add <code>&amp;page=2</code> if you have more.</p>
+<p><strong>your machine, with jq:</strong> Every Cloudflare rule and its state</p>
+<pre>API=https://api.cloudflare.com/client/v4
+curl -s -H &quot;Authorization: Bearer $CF_API_TOKEN&quot; \
+  &quot;$API/zones/$ZONE_ID/email/routing/rules?per_page=50&quot; |
+  jq -r &#x27;.result[] |
+    [.enabled, .matchers[0].value // &quot;catch-all&quot;]
+    | @tsv&#x27;</pre>
+<h3>2. Add the addresses people use but nobody wrote down</h3>
+<p>Search your website, privacy notice, app settings and monitoring for <code>@shop.example</code>. Those are the ones that hurt when they stop.</p>
+<p><strong>in a git repository:</strong> Addresses mentioned in a project</p>
+<pre>git grep -hoiE &#x27;[a-z0-9._+-]+@shop\.example&#x27; |
+  sort | uniq -c | sort -rn</pre>
+<h3>3. Choose the kind of second domain, then add it</h3>
+<p>Same people answering both domains, and you don’t mind each name existing twice: alias domain. Separate names or separate people: secondary domain. Changing your mind later means removing the domain and adding it again, and Google says you may have to wait up to 24 hours in between.</p>
+<p>To add it, go to Account, Domains, Manage domains in the Admin console, click Add a domain, pick the type, and follow Google’s steps to prove you own it, usually a TXT record in your DNS. Once it’s verified, go back to Manage domains and click Activate Gmail for it. With an alias domain, Google creates the copied names for you.</p>
+<h3>4. Create every name at the new service</h3>
+<p>In the Google Admin console, open Directory, then Users, pick the user, and add each name as an alias; the screen calls it an alternate email address. With an alias domain, add it once and it appears on both.</p>
+<p>Create <code>abuse</code> and <code>postmaster</code> under Directory, then Groups. Tick External in their Who can post row <strong>while you create them</strong>, because you can’t change it afterwards. Google says alias changes can take up to 24 hours, though usually less.</p>
+<h3>5. Move the MX records, then check from outside</h3>
+<p>Google’s current MX value is <code>smtp.google.com</code> with priority 1. My records use Google’s older set, five servers under <code>aspmx.l.google.com</code>, which Google calls legacy and still supports.</p>
+<p>Leaving Cloudflare without a gap goes in this order. First, unlock Cloudflare’s mail records. Email Routing locks the records it adds so they can’t be edited or deleted by accident; the Unlock button is under Email Routing, Settings, DNS records. Next, add Google’s MX record next to Cloudflare’s and check it with the commands below. Then delete Cloudflare’s MX records, and leave Email Routing on for at least 5 more minutes (longer if you changed their cache time from Auto), so servers holding an old copy can still deliver. Disabling it comes last, in step 8.</p>
+<p>That’s the order in Cloudflare’s domain guide for Email Routing. Its Google Workspace guide disagrees: it says to disable Email Routing before you add Google’s MX records.</p>
+<p>To check, ask a public resolver: 1.1.1.1 is Cloudflare’s and 8.8.8.8 is Google’s. When you’re done, a new Google setup answers <code>1 smtp.google.com.</code> and nothing else.</p>
+<p><strong>your machine:</strong> Who receives this domain’s mail?</p>
+<pre>dig +short MX shop.example @1.1.1.1
+dig +short MX shop.example @8.8.8.8</pre>
+<h3>6. Fix the records for sending</h3>
+<p><strong>SPF:</strong> keep one record. Each <code>include:</code> adds a service’s servers, and <code>~all</code> marks everyone else as suspicious. Leave out any service that doesn’t send for you.</p>
+<p><strong>DKIM:</strong> turn it on at each service. At Google it’s in the Admin console under Apps, Google Workspace, Gmail, Authenticate email. <code>google</code> is the selector Google suggests, so its key sits at <code>google._domainkey</code> under your domain; other services use their own selectors.</p>
+<p><strong>DMARC:</strong> start with <code>p=none</code>, which only collects reports (<code>rua=</code> says where to send them), and tighten it once your own mail passes.</p>
+<p><strong>a DNS TXT record:</strong> One SPF record, two senders</p>
+<pre>v=spf1 include:_spf.mx.cloudflare.net include:_spf.google.com ~all</pre>
+<p><strong>a DNS TXT record at _dmarc:</strong> A first DMARC record</p>
+<pre>v=DMARC1; p=none; rua=mailto:dmarc@shop.example</pre>
+<p><strong>your machine:</strong> Read SPF, DKIM and DMARC back</p>
+<pre>dig +short TXT shop.example | grep spf1
+dig +short TXT google._domainkey.shop.example
+dig +short TXT _dmarc.shop.example</pre>
+<h3>7. Send one letter to every address</h3>
+<p>Use an account outside your organisation, because that’s the road strangers take. Send one email per address with the address in the subject. Then look in the inbox, in Spam, and in the sending account for bounces. Tick a name off only when you’ve seen its message.</p>
+<h3>8. Take down the old instructions</h3>
+<p>If nothing uses Email Routing any more, disable it. That also removes the DNS records it added, even ones you edited later: if the SPF record you merged in step 6 started as Cloudflare’s, it goes too. So run the checks from steps 5 and 6 again. The MX records should still name Google, and if your SPF record has gone, publish it again with only the services that still send for you, such as <code>v=spf1 include:_spf.google.com ~all</code>.</p>
+<p>If something still sends through it, as my contact form does, leave the service on and write down why. You can turn its rules off too, though with the MX records pointing elsewhere no mail reaches them either way.</p>
+<p>When I checked, the old sorting office was still open. The lights were on, and eleven neat instructions hung on the wall, every one of them enabled. The sign on the road just pointed somewhere else.</p>
+<h2>An address went quiet: check these in order</h2>
+<h3>1. Where do the MX records point?</h3>
+<p>If they don’t name the service you’re looking at, nothing you change there will matter.</p>
+<pre>dig +short MX shop.example @1.1.1.1</pre>
+<h3>2. Does that service know the name?</h3>
+<p>Look for a user, an alias or a group with it. On an alias domain, look on the main domain.</p>
+<h3>3. Is it a group?</h3>
+<p>Check that External is ticked under Who can post, and that you’re a member. If <code>abuse@</code> or <code>postmaster@</code> was created without it, you can’t edit that setting, so expect to delete the group and create it again.</p>
+<h3>4. Is it in Spam?</h3>
+<p>Mail that comes through a group can land there, as both of my group tests did. A Gmail filter on the address with “Never send it to Spam” should keep them in the inbox.</p>
+<h3>5. What did the sender get?</h3>
+<p>Ask them, or send a test from outside. The bounce says why the message was refused, and only the sender has it.</p>
+<h3>6. Mail arrives, but yours lands in other people’s Spam?</h3>
+<p>That’s the sending side. Check SPF, DKIM and DMARC (Method, step 6).</p>
+<h3>Key takeaways</h3>
+<ol><li><strong>An address exists only where the MX records point.</strong> Rules at any other service can be enabled, correct and useless.</li><li><strong>Silence isn’t proof.</strong> A refused message goes back to its sender, so a dead address looks just like a quiet one.</li><li><strong>Moving a service moves the traffic, not the settings.</strong> List the old side first, rebuild it on the new side, and test every name from outside.</li></ol>
+<h2>Forwarding service or mailbox provider?</h2>
+<p>Questions a reader might ask, answered.</p>
+<h3>When is Cloudflare Email Routing enough?</h3>
+<p>When you don’t need a mailbox to write from. It’s free, it forwards to a mailbox you already have, and it can hand a message to a program. You’d reply from your existing address.</p>
+<h3>When is Google Workspace worth paying for?</h3>
+<p>When you want a real mailbox on your domain and want to write back from it. You pay per user, and aliases and groups add names without adding users.</p>
+<h3>Can I use both?</h3>
+<p>Not to receive on the same domain. To send, yes: my contact form goes out through Cloudflare and my own mail through Google, with both named in one SPF record.</p>
+<h3>Do I need all those addresses?</h3>
+<p>Probably not. Keep the ones you’ve published, the one your alerts go to, and <code>postmaster@</code> and <code>abuse@</code>. Every other name is one more to test when you move.</p>
+<h2>Sort these three</h2>
+<p><strong>Q1 Your forwarding rule for sales@ is enabled, and the MX records name another provider. Where does the mail go?</strong></p>
+<p>To the other provider. It’s delivered if that provider knows <code>sales@</code>. The rule never sees it.</p>
+<p><strong>Q2 shop.example is a user alias domain of studio.example. You delete the alias ops@studio.example. What happens to ops@shop.example?</strong></p>
+<p>It goes too. It was only ever a copy.</p>
+<p><strong>Q3 SPF, DKIM and DMARC all pass, but nobody can reach billing@. Which one is wrong?</strong></p>
+<p>None of them. They’re about mail you send. Check the MX records and whether the receiving service has <code>billing@</code>.</p>
+<h2>Words from this issue</h2>
+<p><strong>DNS</strong><br>The internet’s public address book. It holds a domain’s records, including the ones for mail.</p>
+<p><strong>MX record</strong><br>A DNS record naming a server that receives a domain’s mail. The lowest priority number is tried first.</p>
+<p><strong>TXT record</strong><br>A DNS record holding plain text. SPF, DKIM and DMARC are usually published this way.</p>
+<p><strong>Email Routing</strong><br>Cloudflare’s service for forwarding a domain’s mail to an existing mailbox.</p>
+<p><strong>user alias</strong><br>An extra address on one person’s mailbox.</p>
+<p><strong>group</strong><br>An address with members. Mail sent to it is passed on to them.</p>
+<p><strong>user alias domain</strong><br>A second domain that copies the first one’s addresses.</p>
+<p><strong>secondary domain</strong><br>A second domain with its own users and addresses.</p>
+<p><strong>public resolver</strong><br>A server that answers DNS lookups for anyone, such as 1.1.1.1 or 8.8.8.8.</p>
+<p><strong>Admin console</strong><br>Google’s settings site for a Workspace account.</p>
+<p><strong>bounce</strong><br>The notice a sender gets when a message can’t be delivered.</p>
+<p><strong>SPF</strong><br>The list of servers allowed to send for a domain.</p>
+<p><strong>DKIM</strong><br>A signature on each message, checked against a public key in DNS.</p>
+<p><strong>selector</strong><br>The name a DKIM key is filed under, so one domain can have several.</p>
+<p><strong>DMARC</strong><br>What a domain asks receivers to do when neither SPF nor DKIM passes for the From domain.</p>
+<p><strong>port 25</strong><br>The network port mail servers use to pass mail to each other.</p>
+<h3>Sources and further reading</h3>
+<p><strong>Two kinds of second domain</strong><br><a href="https://support.google.com/a/answer/7502379">User alias domain or secondary domain</a> and the <a href="https://support.google.com/a/answer/175747">FAQ for multiple domains</a>, Google Workspace Help.</p>
+<p><strong>Names</strong><br><a href="https://support.google.com/a/answer/33327">Email aliases</a>, <a href="https://support.google.com/a/answer/6093413">reserved words</a>, and <a href="https://support.google.com/a/answer/33389">abuse and postmaster groups</a>, including the error message.</p>
+<p><strong>Cloudflare</strong><br><a href="https://developers.cloudflare.com/dns/manage-dns-records/how-to/set-up-google-workspace/">Google Workspace DNS records</a> (why the two can’t share MX) and <a href="https://developers.cloudflare.com/email-service/reference/troubleshooting/">troubleshooting</a> (merging SPF), and <a href="https://developers.cloudflare.com/email-service/configuration/domains/">domain configuration</a> (locked records, leaving without a gap).</p>
+<p><strong>Receiving and sending</strong><br>Google’s guides to <a href="https://support.google.com/a/answer/33353">MX records</a>, <a href="https://support.google.com/a/answer/33786">SPF</a>, <a href="https://support.google.com/a/answer/174124">DKIM</a> and <a href="https://support.google.com/a/answer/2466580">DMARC</a>.</p>
+<p><strong>The standards</strong><br><a href="https://www.rfc-editor.org/rfc/rfc5321">RFC 5321</a> (how mail is delivered, MX order, postmaster) and <a href="https://www.rfc-editor.org/rfc/rfc2142">RFC 2142</a> (common mailbox names).</p>
+<p><strong>About this edition:</strong> <code>shop.example</code> and <code>studio.example</code> are example names.</p>
+</article>
+</body>
+</html>

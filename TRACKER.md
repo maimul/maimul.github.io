@@ -10,7 +10,7 @@ Upcoming posts are queued in the learnings journal, not here. This repo only rec
 None. Personal repo with no team board, so `/track-sync` does not apply.
 
 ## Now
-- T-009 Cross-post to Medium (Maimul, 1 Jan 2027). The plain import of No. 006 kept the canonical link and the date but lost two thirds of the text and showed 13 copies of the cover. The journal's `tools/make-medium.py` (learnings T-073) builds a plain page per post at `blog/<post>/medium/`. 006's first version came back from the importer as the same broken copy: Medium follows the page's canonical link or og:url, so the page now has neither and the canonical link is set by hand in Medium. Next: import, check, fill the SEO settings; then No. 001 (Maimul wants a homelab post first). Nothing published on Medium.
+- T-009 Cross-post to Medium (Maimul, 1 Jan 2027). The plain import of No. 006 kept the canonical link and the date but lost two thirds of the text and showed 13 copies of the cover. The journal's `tools/make-medium.py` (learnings T-073) builds a plain page per post at `blog/<post>/medium/`, noindex, with no canonical link or og:url (Medium's importer follows them). What the importer does: it caches by address (re-import with `?v=N`), drops captions and lines that start with code, turns "No." into "№", and sets the canonical link to the `/medium/` address, so each draft's canonical link, footer link, SEO title, description and topics are set by hand. All 14 live posts have a Medium page. Maimul picks which drafts to publish; nothing is published on Medium.
 
 ## Next
 - (none)

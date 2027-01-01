@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The People v. My First Pull Requests</title>
+<meta name="description" content="On the last day of 2026 I opened my first pull requests to odxtools, a Python library for automotive diagnostic databases. The first seven drew six review points. Here&#x27;s how I proved each fix, how I checked every claim against the code before I agreed or argued, and why three of the four claims about my own change came down to code I had copied.">
+<meta name="author" content="Maimul">
+<meta name="robots" content="noindex">
+<meta property="og:type" content="article">
+<meta property="og:title" content="The People v. My First Pull Requests">
+<meta property="og:description" content="On the last day of 2026 I opened my first pull requests to odxtools, a Python library for automotive diagnostic databases. The first seven drew six review points. Here&#x27;s how I proved each fix, how I checked every claim against the code before I agreed or argued, and why three of the four claims about my own change came down to code I had copied.">
+<meta property="article:published_time" content="2027-01-01">
+<meta property="article:tag" content="open-source">
+<meta property="article:tag" content="code-review">
+<meta property="article:tag" content="pull-requests">
+<meta property="article:tag" content="python">
+<meta property="article:tag" content="typing">
+<meta property="article:tag" content="pytest">
+<meta property="article:tag" content="odx">
+<meta property="article:tag" content="odxtools">
+<style>body{max-width:700px;margin:2rem auto;padding:0 1rem;font:18px/1.6 Georgia,serif}img{max-width:100%;height:auto}pre{overflow-x:auto;background:#f4f4f4;padding:1rem}</style>
+</head>
+<body>
+<article>
+<h1>The People v. My First Pull Requests</h1>
+<p><em>On the last day of 2026 I opened my first pull requests to odxtools, a Python library for automotive diagnostic databases. The first seven drew six review points. Here&#x27;s how I proved each fix, how I checked every claim against the code before I agreed or argued, and why three of the four claims about my own change came down to code I had copied.</em></p>
+<figure><img src="https://maimul.github.io/blog/026-my-first-odxtools-pull-requests/cover.png" alt="The People v. My First Pull Requests"></figure>
+<h3>TL;DR</h3>
+<p>I found bugs in odxtools, mostly in how it writes ODX files back out, and opened my first pull requests on 31 December 2026, seven of them in this story. Every fix came with a test that fails first, the full suite on two Python versions, the project’s own checks (mypy, ruff and yapf), a write-and-reload round trip and a search of the open pull requests. Two reviewers raised five claims and a request, and I checked each claim against the code before I answered. Four were about my change, and three of those came down to code I had copied: the one bug and two style points. The fifth was a style point about older code, and the request became a new pull request. The same day, andlaus, a maintainer, merged ten of the eleven I opened.</p>
+<h3>Related to</h3>
+<p>Open source · Code review · Pull requests · Python typing · pytest and mypy · ODX · odxtools</p>
+<h3>What you’ll learn</h3>
+<ol><li>How to prove a bug fix to maintainers who have never heard of you.</li><li>Two questions that sort any review comment: bug or style point, and did my change cause it?</li><li>Why <code>typing.cast(None, X)</code> quietly returns the type, and why neither the tests nor mypy noticed.</li><li>Why the value of an OPEN interval limit can’t be the value you encode.</li></ol>
+<h3>Who it’s for</h3>
+<p>Anyone opening their first pull requests to an open-source project, or reviewing someone else’s. Python developers who use <code>typing.cast</code>.</p>
+<p><strong>Level:</strong> intermediate. You read Python and know what a pull request is.</p>
+<hr>
+<p>Part two · <a href="https://maimul.github.io/blog/025-odxtools-diagnostic-databases-in-python/">the previous issue</a> explains what ODX and odxtools are</p>
+<p>The comment on my fifth pull request opened with “my LLM has raised a minor issue with this:”. Under it was a claim about one line of mine: <code>cast(None, AtomicOdxType)</code> has the arguments of <code>typing.cast</code> backwards.</p>
+<p>It was 31 December 2026, the day I opened my first seven pull requests to odxtools: six bug fixes and a follow-up a maintainer asked for. Four more followed; they’re in Next on the docket, after the verdict. odxtools is a Python library for ODX, the XML format the automotive industry uses to describe how a tester talks to a vehicle’s electronic control units (ECUs). It reads ODX databases, encodes and decodes diagnostic messages, and writes databases back out.</p>
+<p>There are two quick ways to answer a reviewer, and both are bad. Agree at once, and you may ship someone else’s mistake under your name. Push back on instinct, and you spend a stranger’s time defending a line you haven’t reread. So I treated each claim like a charge in court: it needs evidence, and the evidence is the code.</p>
+<p><strong>Was the line guilty, and if it was, whose fault was that?</strong></p>
+<hr>
+<h3>Explain it simply: The spirit level</h3>
+<p>A building inspector tells you a wall is crooked. Before you rebuild it or argue, you fetch a spirit level. Maybe you built it crooked, maybe it was crooked before you arrived or maybe it’s straight and just not to the inspector’s taste. Each answer needs a different reply.</p>
+<h3>Who’s in court</h3>
+<ul><li><strong><strong>The charges</strong></strong> (on trial): Five claims and a request. The claims are on trial, not the people.</li><li><strong><strong>The record</strong></strong> (older code): The code on main, the branch my changes started from: the one witness that can’t misremember.</li><li><strong><strong>The defendant</strong></strong> (my change): My diffs: the lines each pull request added or changed.</li><li><strong><strong>The bench</strong></strong> (decides): andlaus, a maintainer, who merges. kayoub5, a collaborator on the project, who commented on four of the seven.</li></ul>
+<h3>By the numbers</h3>
+<ul><li>7 pull requests in this story, my first to this project</li><li>6 review points: five claims and a request</li><li>10 of the 11 pull requests I opened that day, merged the same day</li><li>38 lines in odxtools that wrote <code>cast(X, None)</code> the right way round when I started</li></ul>
+<hr>
+<h2>Six bugs, one follow-up, and one fix I withdrew</h2>
+<p><strong>PR #601 · merged:</strong> odxtools’ writer turns a database back into ODX files through Jinja templates. For a SINGLE-ECU-JOB, a job the ECU doesn’t provide itself but external programs define, it wrote an output parameter’s OID, an extra identifier next to its ID, twice: in the shared macro <code>printElementIdAttribs()</code> and again in <code>printOutputParam()</code>. XML forbids a repeated attribute, so odxtools couldn’t load its own file. I removed the second. andlaus: “thanks for the fix. merging.”</p>
+<p><strong>Lesson:</strong> Write, reload and compare: the cheapest test a file format has.</p>
+<p><strong>PR #603 · merged:</strong> COMPARAMs, the communication parameters of a protocol, lost their DISPLAY-LEVEL, a whole-number attribute: the loader looked for <code>DISPLAY_LEVEL</code>, the writer wrote <code>DISPLAY-LEVEL</code>. Setting one also crashed the writer: <code>make_xml_attrib()</code> passed the number to <code>html.escape()</code>, which only takes strings. My test fails on main and with either half of the fix alone. andlaus: “thanks! merging.”</p>
+<p><strong>PR #604 · objection:</strong> <code>odxtools snoop</code>, the command that decodes diagnostic traffic from a CAN bus, live or from a recorded log, crashed when the ECU’s description had no CAN IDs, as happens for an ECU reached only over DoIP (diagnostics over IP). The code wrapped the missing ID in <code>str()</code>, and the text <code>&quot;None&quot;</code> slipped past the check meant to catch <code>None</code>. It drew Claim 1 below. Merged.</p>
+<p><strong>Lesson:</strong> <code>str()</code> on an optional value turns “missing” into a value. Check for <code>None</code> first, then convert.</p>
+<p><strong>PR #605 · objection:</strong> The writer dropped the OIDs of PARAMs, diagnostic layers (the tiers of an ODX database) and VEHICLE-INFORMATIONs, although the loader read them. There were three causes, all in the templates; one was a call that passed the <code>DiagLayer</code> wrapper, which doesn’t forward <code>oid</code> from the raw layer underneath. It drew Claim 2. Merged.</p>
+<p><strong>Lesson:</strong> What the reader parses, the writer must write back. A round trip with the attribute set proves it.</p>
+<p><strong>PR #606 · objection:</strong> TEXTTABLE encoding ignored OPEN limits, so “LOW” came back as “ZERO” (Exhibit B). It drew Claims 3 to 5: Claim 4 is the comment I opened with, and Claim 5 came after the merge.</p>
+<p><strong>Lesson:</strong> A value is only safe to encode if decoding it gives back what you started with.</p>
+<p><strong>PR #607 · merged:</strong> Function dictionaries and sub-components group diagnostic data in ODX; their connectors point at the DTCs (diagnostic trouble codes, the faults an ECU records), environment data and table rows that belong to them. The writer got them wrong four ways: loops with no body, a variable that doesn’t exist (<code>cc.dtc_connectors</code>), the wrong reference tag (<code>&lt;DOP-SNREF&gt;</code> for <code>&lt;DTC-SNREF&gt;</code>) and a macro file called by the wrong name (<code>pvp</code> for <code>pevp</code>, in SUB-COMPONENT-PATTERNs). My test had to build its own environment data and DTCs, and its comment that odxtools’ example had none drew the Request at the end of the cross-examination.</p>
+<p><strong>Lesson:</strong> Templates fail when they render, not when they load: only rendering each macro finds a wrong name like <code>pvp</code>.</p>
+<p><strong>PR #611 · follow-up:</strong> somersault is the fictional ECU that ships with odxtools as its example. It got a DTC-DOP, the data object property that decodes trouble codes, called <code>mishap</code> with two DTCs, <code>too_dizzy</code> and <code>stumbled</code>, plus an environment data description and a small service. A <code>too_dizzy</code> report is the five bytes <code>59 10 01 1e 07</code>: 0x59 is the positive response to ReadDTCInformation (0x19 + 0x40), <code>10 01</code> is the trouble code and <code>1e 07</code> its environment data, temperature 30 and dizzyness level 7 (the example’s spelling). Still open as I write: every CI check green, no review yet.</p>
+<p><strong>Withdrawn · dead end:</strong> I had a fix ready for XML escaping in the writer: text with <code>&amp;</code> or <code>&lt;</code> was written as it was, so the file wasn’t well-formed. Searching the open pull requests first, I found a broader one from another contributor for the same bug, so I dropped mine.</p>
+<p><strong>Lesson:</strong> Search before you open: two fixes for one bug cost the maintainers a review each.</p>
+<h2>How I proved a fix to people who had never heard of me</h2>
+<p>A first pull request from a stranger has no track record to lean on, so every fix carried its own evidence, the same five items every time. The test data was synthetic: small ODX fragments for each test, plus the library’s own example database.</p>
+<p>Most of the bugs I found were in the writer, which produces a PDX file, a zip archive of ODX files. A round trip catches a writer bug wherever it fails: write the database, load the new file and compare what came back with what went in.</p>
+<h3>A test that fails first</h3>
+<p>A new test, run on the unfixed code to watch it fail, then on the fix. A test that has never failed proves nothing about the bug.</p>
+<h3>The whole suite, twice</h3>
+<p>Every test on Python 3.15, and again on 3.10, the oldest version the project’s CI runs.</p>
+<h3>The project’s own checks</h3>
+<p>mypy (the type checker), ruff (the linter) and yapf (the formatter), with yapf’s diff empty.</p>
+<h3>A round trip</h3>
+<p>The bundled somersault example, written, loaded again and compared with the original.</p>
+<h3>A search first</h3>
+<p>The open pull requests, checked for the same bug before I opened mine.</p>
+<figure><img src="https://maimul.github.io/blog/026-my-first-odxtools-pull-requests/medium/fig-1.png" alt="The round trip: a database is written to a .pdx file, loaded again and compared with the original. Writer bugs fail in three places: writing crashes (#603, #607), the new file won&#x27;t load (#601, #607), or the compare finds data gone with no error (#603, #605, #607)."></figure>
+<p><em><strong>A writer can fail in three places.</strong> The first two raise an error. The third doesn’t: the file loads, and only a comparison with the original shows what went missing.</em></p>
+<h2>Why “LOW” came back as “ZERO”</h2>
+<p>Some ODX values are texts on the outside and numbers on the wire. A <strong>TEXTTABLE</strong> maps ranges of internal values, the numbers a message carries, to texts. Each range is a <strong>COMPU-SCALE</strong> with a lower and an upper limit, and each limit has an <strong>INTERVAL-TYPE</strong>: CLOSED includes the limit’s own value, OPEN excludes it and INFINITE means there is no limit on that side. Decoding already respected that. Encoding didn’t. Unless a scale named its own value to encode (a COMPU-INVERSE-VALUE), the encoder returned the lower limit’s value (or, if there was none, the upper limit’s), whether or not the scale included it.</p>
+<p>With the scales <code>[0, 0]</code> for “ZERO” and <code>(0, 100]</code> for “LOW”, encoding “LOW” gave 0, which decodes as “ZERO”. No error, just the wrong text. The fix follows an earlier one for multiplexers, <a href="https://github.com/mercedes-benz/odxtools/pull/580">#580</a>. A MULTIPLEXER picks one of several layouts by the value of a switch key, and each case covers a range of keys, so encoding a case means picking a key inside its range. My fix, like #580, tries the lower limit, the lower limit + 1, the upper limit and the upper limit − 1 (the ±1 only for whole numbers), and encodes the first one the scale applies to. If none fits, it reports an <code>EncodeError</code> through <code>odxraise()</code>. In non-strict mode (Exhibit C explains the modes) the fallback after it is meant to return the first candidate, or <code>None</code> if there is none. That fallback is the line the review accused.</p>
+<figure><img src="https://maimul.github.io/blog/026-my-first-odxtools-pull-requests/medium/fig-2.png" alt="Number line. ZERO is the closed scale [0, 0]. LOW is the scale (0, 100], open at 0. Before the fix, encoding LOW returned the lower limit 0, which decodes as ZERO. After it, the encoder tries 0, 1, 100 and 99 in that order and returns 1, the first value LOW accepts."></figure>
+<p><em><strong>An OPEN limit excludes its own value.</strong> The fix asks the scale about each candidate in turn and stops at the first yes, here 1, so 100 and 99 are never tried. For a scale <code>(-inf, 10)</code> the old encoder gave 10, which the scale excludes; the fix gives 9.</em></p>
+<h2>Five claims and a request</h2>
+<p>I checked each claim against main and my diff, then asked the two questions that decide the reply: bug or style, and did my change cause it? The reviewers’ words are quoted exactly as posted.</p>
+<h3>Claim 1 · PR #604 · kayoub5</h3>
+<blockquote>“Just me, or the same pattern is repeated for tx and rx?<br>error printing, default value, getattr logic<br>maybe a helper function ?”</blockquote>
+<p><strong>The evidence</strong><br>True. The send (tx) and receive (rx) blocks in snoop’s <code>run()</code> were the same block twice, and both were on main before I arrived; my fix touched only the last line of each, the <code>str()</code> call.</p>
+<p><strong>style point · older code:</strong> Not a bug, and not mine. I added a <code>get_can_id()</code> helper anyway, so that logic exists once. kayoub5 approved, and andlaus merged: “nice. merging, thanks. (also @kayoub5 for the review)”.</p>
+<h3>Claim 2 · PR #605 · kayoub5</h3>
+<blockquote>“Just me, or OID is shared property for any identifiable element, thus its logic should be shared as well ?”</blockquote>
+<p><strong>The evidence</strong><br>Partly right. My first version wrote the OID by hand in the two template branches for the other PARAM types, although <code>printElementIdAttribs()</code> already writes ID and OID for identifiable elements, ODX’s elements with an ID, and my layer and VEHICLE-INFORMATION fixes used it. Most PARAMs have no ID (only TABLE-KEY and LENGTH-KEY do), and PARAM and seven other classes declare their own <code>oid</code>. But the macro writes an ID only when there is one, so it works for every PARAM type too.</p>
+<p><strong>style point · my change:</strong> Mine to fix, and not copied. I switched both branches to the shared macro; the written somersault files stayed byte-identical. A shared base class for <code>oid</code> would touch eight classes, too many for a bug fix, so I offered it as a follow-up. andlaus: “thanks. merging.”</p>
+<h3>Claim 3 · PR #606 · kayoub5</h3>
+<blockquote>“possible to move the logic from #580 into a helper instead of duplicating it?”</blockquote>
+<p><strong>The evidence</strong><br>True. My code that builds the candidates copied #580’s.</p>
+<p><strong>style point · my change:</strong> Mine to fix. Both callers now build their candidates with <code>get_interval_candidates()</code> in <code>compumethods/limit.py</code>.</p>
+<h3>Claim 4 · PR #606 · andlaus</h3>
+<blockquote>“my LLM has raised a minor issue with this:” and, from the pasted review, <code>cast(None, AtomicOdxType)</code> “has <code>typing.cast(typ, val)</code> arguments backwards”.</blockquote>
+<p><strong>The evidence</strong><br>The one that started this story: Exhibit C cross-examines it.</p>
+<p><strong>bug · my change:</strong> The verdict is at its end.</p>
+<h3>Claim 5 · PR #606 · kayoub5, after the merge</h3>
+<blockquote>“this part is also duplicate or not ?”, on the multiplexer’s loop that tries each candidate in turn.</blockquote>
+<p><strong>The evidence</strong><br>Partly right. My TEXTTABLE encoder copied the multiplexer’s loop, the same three lines, but what goes into it differs: <code>MultiplexerCase.applies()</code> checks both limits, <code>CompuScale.applies()</code> treats a scale with only a lower limit as that single value, and only the multiplexer tries 0 when both limits are infinite.</p>
+<p><strong>style point · my change:</strong> The pull request was already merged, so I answered with the evidence: a shared helper would need the check and the 0 case as parameters, more than the three lines it saves. I offered to fold it into my follow-up for the other casts if still wanted. kayoub5 hadn’t replied when that follow-up was merged.</p>
+<h3>Request · PR #607 · kayoub5, then andlaus</h3>
+<blockquote>“please add some”, on my test comment that the somersault example has no environment data or DTCs. Then: “ok, the code of this is fine, so I&#x27;ll merge. That said, please open a follow-up PR addressing @kayoub5&#x27;s comment adding a parameter which uses an environment data description DOP to the somersault example.”</blockquote>
+<p><strong>The evidence</strong><br>A request, not a claim about my code.</p>
+<p><strong>request granted:</strong> <a href="https://github.com/mercedes-benz/odxtools/pull/611">#611</a> adds them to the example, and the test now uses it instead of its own snippet.</p>
+<h2>The line that was wrong before I copied it</h2>
+<p>The expert witness is the LLM review andlaus pasted. The part about my line:</p>
+<blockquote>“<strong>Bug on <code>texttablecompumethod.py:99</code>:</strong> <code>cast(None, AtomicOdxType)</code> has <code>typing.cast(typ, val)</code> arguments backwards (copied from pre-existing lines 76/102/113). In non-strict mode (<code>odxraise</code> does not raise), it returns the <code>AtomicOdxType</code> type alias object instead of <code>None</code>. Should be <code>cast(AtomicOdxType, None)</code>.”</blockquote>
+<p><em>The claim, from PR #606</em></p>
+<p><code>typing.cast(typ, val)</code> is a note to the type checker: treat this value as this type. At run time it checks nothing and returns its second argument, the value. <code>AtomicOdxType</code> is odxtools’ name for the types a single ODX value can have, <code>str | int | float | BytesTypes</code>. So <code>cast(None, AtomicOdxType)</code> returns that alias, an object describing types, where the caller expects <code>None</code>.</p>
+<p>Each fallback runs after <code>odxraise()</code>. In strict mode, the default, <code>odxraise()</code> raises. In non-strict mode, which tolerates files that break the standard, it logs a warning and carries on to the next line: the <code>return</code>.</p>
+<pre># one of the three older fallbacks in texttablecompumethod.py
+odxraise(f&quot;Texttable could not encode {physical_value!r}.&quot;,
+         EncodeError)
+return cast(None, AtomicOdxType)
+
+# my new fallback, copied from them
+odxraise(f&quot;Texttable compu method could not encode ...&quot;,
+         EncodeError)
+return candidates[0] if candidates else cast(None, AtomicOdxType)</pre>
+<h3>Cross-examining the code</h3>
+<p><strong>Q.</strong><br>Was the accused line mine?</p>
+<p><strong>A.</strong><br>Yes. It copied the three other fallbacks in the file, as the review said. Three identical lines had looked like proof that the pattern was right. I had copied a bug along with it.</p>
+<p><strong>Q.</strong><br>How does the rest of odxtools write it?</p>
+<p><strong>A.</strong><br>The right way round, <code>cast(X, None)</code>, on 38 lines on main when I started. Seven lines in four files had it backwards before I arrived: the three in this file and four in three other classes. Mine made eight.</p>
+<p><strong>Q.</strong><br>Then why did every test pass, and why was mypy happy?</p>
+<p><strong>A.</strong><br>Only non-strict mode reaches the line, and until my fix no test checked what it returns there. mypy missed it because <code>odxraise()</code> is annotated as returning <code>NoReturn</code>: to mypy the line after it can never run, and mypy doesn’t check code it considers unreachable. In an ordinary function mypy flags the same cast at once. That is the whole trick: <strong><code>NoReturn</code> is only true in strict mode. In non-strict mode <code>odxraise()</code> returns, so the line mypy calls unreachable runs.</strong></p>
+<p><strong>Q.</strong><br>Verdict?</p>
+<p><strong>A.</strong><br>A bug, in my change, inherited from older code. I fixed all four lines in the file. The review asked for one more test: an integer scale <code>(0, 1)</code>, which holds no whole number, must raise an <code>EncodeError</code>. I added that case, one for a scale with two infinite limits, and a check of my own: in non-strict mode, the scale with two infinite limits and a text that isn’t in the table must return <code>None</code>. My check is the part that fails with the old lines. The same mix-up sat in <code>LinearCompuMethod.__post_init__()</code>, <code>RatFuncCompuMethod.__post_init__()</code> and <code>ParamLengthInfoType.decode_from_pdu()</code>. In the first two it did nothing, because Python ignores what <code>__post_init__()</code> returns; only <code>decode_from_pdu()</code> handed the alias to a caller. My change didn’t touch those, so I offered a separate pull request, and andlaus answered: “go ahead”. It became #615, merged the same day.</p>
+<h2>Two questions sort every review comment</h2>
+<p>Sorted by the two questions, bug or style and whose, the five claims fall into a grid. Four were about my change: Claims 3, 4 and 5 about lines I had copied, Claim 2 about two lines I wrote by hand. The bug in older code drew no review point; I found it while checking Claim 4.</p>
+<blockquote>“Check a reviewer’s claim against the code before you agree or argue. Then say whether it’s a bug or a style point, and whose.”</blockquote>
+<figure><img src="https://maimul.github.io/blog/026-my-first-odxtools-pull-requests/medium/fig-3.png" alt="A two by two grid. Columns: caused by my change, older code on main. Rows: a bug, a style point. A bug in my change: fix it here with a test, the #606 backwards cast. A bug in older code: offer a separate pull request, the same mix-up in three other classes, now #615. A style point in my change: fix it here; #605 the OID I wrote by hand, partly right, now written by the shared macro; #606 the candidate list I copied from the #580 multiplexer fix, now get_interval_candidates; and after the merge the loop itself, partly right and answered without a change. A style point in older code: your call, #604 get_can_id. Below the grid: #607&#x27;s request, granted as #611."></figure>
+<p><em><strong>The cell decides the reply.</strong> Anything my change caused gets fixed in the same pull request, except Claim 5: it came after the merge, so it got the evidence and an offer.</em></p>
+<h2>Two small changes, and the checks I ran on every pull request</h2>
+<h3>1. Put the type first</h3>
+<p>Swap the arguments in every fallback that has them backwards.</p>
+<pre># wrong: returns the type alias itself
+return cast(None, AtomicOdxType)
+
+# right: the type first, the value second
+return cast(AtomicOdxType, None)</pre>
+<h3>2. Ask the scale, don’t trust the limit</h3>
+<p>The code from the pull request, shortened: no type hints, no docstring, shorter names.</p>
+<pre>def get_interval_candidates(lower_limit, upper_limit):
+    candidates = []
+    lower = None if lower_limit is None else lower_limit.value
+    upper = None if upper_limit is None else upper_limit.value
+    if lower is not None:
+        candidates.append(lower)
+        if isinstance(lower, int):
+            candidates.append(lower + 1)
+    if upper is not None:
+        candidates.append(upper)
+        if isinstance(upper, int):
+            candidates.append(upper - 1)
+    return candidates
+
+# in the TEXTTABLE encoder
+candidates = get_interval_candidates(scale.lower_limit,
+                                     scale.upper_limit)
+for candidate in candidates:
+    if scale.applies(candidate):
+        return candidate
+odxraise(&quot;... could not encode ...&quot;, EncodeError)</pre>
+<h3>3. Watch the new test fail first</h3>
+<p>Before you commit, stash only the fix, keep the test and run it both ways. Swap in your own source folder and test file.</p>
+<p><strong>Repo root:</strong> The test without the fix, then with it</p>
+<pre>git stash push -- odxtools/
+python -m pytest -q tests/test_compu_methods.py
+git stash pop
+python -m pytest -q tests/test_compu_methods.py</pre>
+<h3>4. Run what CI runs</h3>
+<p>odxtools’ CI builds the somersault PDX before it runs pytest, so do the same. Run the suite on the oldest Python that CI runs, too.</p>
+<p><strong>Repo root:</strong> Build the example, then the tests and the project’s own checks</p>
+<pre>python -m examples.mksomersaultpdx examples/somersault.pdx
+python -m pytest -q
+python -m mypy .
+ruff check .
+yapf -r --diff examples/ odxtools/ tests/</pre>
+<h3>5. Round-trip the example</h3>
+<p>Compare the two databases by their <code>repr()</code>, as odxtools’ own pickle test does. Run it from the repo root after the previous step.</p>
+<pre>import odxtools
+
+db = odxtools.load_pdx_file(&quot;examples/somersault.pdx&quot;)
+odxtools.write_pdx_file(&quot;written.pdx&quot;, db)
+db2 = odxtools.load_pdx_file(&quot;written.pdx&quot;)
+print(&quot;same&quot; if repr(db) == repr(db2) else &quot;DIFFERS&quot;)</pre>
+<p>Against odxtools at the end of December it printed <code>same</code>. A writer bug that drops data prints <code>DIFFERS</code>; one that writes a broken file fails at the second load.</p>
+<h3>6. Search before you open</h3>
+<p>Use the words of your bug.</p>
+<p><strong>Terminal, with the GitHub CLI:</strong> Open pull requests that mention your bug</p>
+<pre>gh pr list --repo OWNER/REPO --state open --search &quot;escape&quot;</pre>
+<p>It began with “my LLM has raised a minor issue with this:”. Minor it was, and correct. The line in the dock was mine, a faithful copy of three older ones, and all four now put the type first. A non-strict check of my own, next to the test the review asked for, keeps them that way: it fails with the old lines. The maintainer who pasted the claim merged the fix: “all good now. thanks for the fix. merging.”</p>
+<p>Court adjourned</p>
+<h2>Four more pull requests, no review points</h2>
+<p>Four more followed, with the same evidence as the first seven: three bugs in the encoding and decoding core and the follow-up for the backwards casts. andlaus merged all four as they stood.</p>
+<h3>PR #612 · PHYS-CONST floats</h3>
+<p>A PHYS-CONST parameter has a fixed physical value. A constant 0.3 with a scaling factor of 0.1 encodes as 3, but 3 decodes as <code>0.1*3 = 0.30000000000000004</code>, so odxtools rejected the message its own <code>encode()</code> had just produced. andlaus: “thanks for the catch. merging.”</p>
+<h3>PR #613 · LINEAR closed limits</h3>
+<p>With factor 0.1 in a LINEAR conversion (physical = offset + factor × internal) and limits of <code>[7, 160]</code> on the internal value, the physical lower limit works out as <code>0.7000000000000001</code>, so encoding 0.7 raised an <code>EncodeError</code> although it converts to 7. andlaus: “thanks for the fix. merging.”</p>
+<h3>PR #614 · short strings</h3>
+<p>Encoding <code>&quot;AB&quot;</code> into a 64-bit string field gave <code>00 00 00 00 00 00 41 42</code>: the text at the end of the field, zeros in front and no error. Now such a value raises an <code>EncodeError</code>. andlaus: “thanks, merging.”</p>
+<h3>PR #615 · the other casts</h3>
+<p><code>ParamLengthInfoType.decode_from_pdu()</code> now returns <code>None</code> in non-strict mode, with a test that fails without the fix, and the two <code>__post_init__()</code> methods use a plain <code>return</code>. No <code>cast(None, …)</code> is left in the library. andlaus: “thanks for the quick turnaround. merging.”</p>
+<h2>A reviewer questions your pull request: work through these in order</h2>
+<h3>1. Restate the claim in one sentence</h3>
+<p>If you can’t, ask what the reviewer means before you change anything. “The same pattern is repeated for tx and rx” is a claim you can check; “this feels off” isn’t yet.</p>
+<h3>2. Find the lines, and which are yours</h3>
+<p>Read the code on main and see who last touched it, then list only what your branch changed (the three-dot diff).</p>
+<pre>git show origin/main:path/to/file.py
+git blame -L 70,80 origin/main -- path/to/file.py
+git diff origin/main...HEAD -- path/to/file.py</pre>
+<h3>3. Make the claim testable</h3>
+<p>Write the test that would fail if the reviewer is right, and run it. For Claim 4 that was my non-strict check.</p>
+<h3>4. Bug or style point?</h3>
+<p>A bug changes what the code does. A style point changes how it reads. Both can be right; they get different replies.</p>
+<h3>5. Whose is it?</h3>
+<p>Your change or older code? Copied code counts as yours: you put it in the diff.</p>
+<h3>6. Let the cell decide</h3>
+<p>Your lines: fix it in this pull request. A bug in older code: offer a separate pull request, so the fix under review stays small. A style point in older code: your call; do it if it’s small and next to your fix, offer the rest.</p>
+<h3>7. Reply with the evidence</h3>
+<p>Say what you checked, what you changed, and what you left for a follow-up and why.</p>
+<h3>8. Re-run everything on the exact commit</h3>
+<p>Not your working copy. The Correction beside #611 is why.</p>
+<h3>Key takeaways</h3>
+<ol><li><strong>Treat every review comment as a claim, and check it against the code.</strong></li><li><strong>Sort it with two questions: bug or style, and whose.</strong></li><li><strong>Copying code copies its bugs.</strong></li></ol>
+<h2>Where a NoReturn hides a wrong fallback in other Python projects</h2>
+<h3>A NoReturn that sometimes returns</h3>
+<p>Annotate a raise-or-warn helper like <code>odxraise()</code> as <code>NoReturn</code>, and mypy checks no line after a call to it, so a wrong fallback there type-checks clean.</p>
+<h3>Tests that never leave strict mode</h3>
+<p>If every test runs in the default mode, no test runs those fallbacks either. Give each one a test in non-strict mode that checks what comes back. odxtools’ tests patch <code>odxtools.exceptions.strict_mode</code> to <code>False</code>.</p>
+<h3>How to find them</h3>
+<p>Search for the backwards cast itself: <code>grep -rn &quot;cast(None,&quot; .</code> found all seven in odxtools. Then run mypy with <code>--warn-unreachable</code>: it reports <code>Statement is unreachable</code> at the first line it skips. That says the line can’t run, not that it’s wrong, so read each one. On odxtools when I started, it listed 222 lines, and every backwards cast sat in a block it listed.</p>
+<h2>Put typing.cast on the stand yourself</h2>
+<p>The first needs any Python 3, the second mypy (<code>pip install mypy</code>).</p>
+<p><strong>Terminal:</strong> What cast returns, both ways round. Expect None, then &lt;class &#x27;int&#x27;&gt;</p>
+<pre>python3 -c &#x27;from typing import cast; print(cast(int, None)); print(cast(None, int))&#x27;</pre>
+<p><strong>Terminal, in an empty folder:</strong> mypy flags the cast in plain(), but not the one after a NoReturn call</p>
+<pre>cat &gt; castcheck.py &lt;&lt;&#x27;EOF&#x27;
+from typing import NoReturn, cast
+
+def fail(msg: str) -&gt; NoReturn:
+    raise ValueError(msg)
+
+def after_fail() -&gt; int:
+    fail(&quot;could not encode&quot;)
+    return cast(None, int)
+
+def plain() -&gt; int:
+    return cast(None, int)
+EOF
+mypy castcheck.py</pre>
+<p>mypy reports one error, <code>castcheck.py:11: error: Incompatible return value type (got &quot;None&quot;, expected &quot;int&quot;) [return-value]</code>, then <code>Found 1 error in 1 file (checked 1 source file)</code>. It is for <code>plain()</code> only: the identical line in <code>after_fail()</code> is never checked. Add <code>--warn-unreachable</code> and it also reports <code>castcheck.py:8: error: Statement is unreachable [unreachable]</code>.</p>
+<h2>Approach the bench</h2>
+<p><strong>Q1 What does cast(None, int) return at run time?</strong></p>
+<p>The class <code>int</code>: <code>typing.cast(typ, val)</code> returns its second argument unchanged, here the type.</p>
+<p><strong>Q2 A TEXTTABLE scale is (0, 100] over whole numbers, with no COMPU-INVERSE-VALUE. Which value does the fixed encoder pick, and why not 0?</strong></p>
+<p><strong>The value 1.</strong> 0 is the value of an OPEN limit, so the scale doesn’t include it; 1 is the first candidate the scale applies to.</p>
+<p><strong>Q3 A reviewer says two blocks in your diff repeat each other, but both blocks were on main before your change. Bug or style point, and whose?</strong></p>
+<p>A style point about older code. Your call: if the cleanup is small and next to your fix, do it, as I did with <code>get_can_id()</code>; otherwise offer a follow-up.</p>
+<h2>Words from this issue</h2>
+<p><strong>ODX</strong><br>Open Diagnostic data eXchange, an XML format (ASAM MCD-2 D, ISO 22901) that describes how to talk to a vehicle’s ECUs.</p>
+<p><strong>ECU</strong><br>Electronic control unit: one of the computers in a vehicle.</p>
+<p><strong>PDX</strong><br>A zip archive of ODX files and their extras, the usual way an ODX database travels.</p>
+<p><strong>odxtools</strong><br>A Python library for reading, using and writing ODX databases.</p>
+<p><strong>somersault</strong><br>The fictional example ECU that ships with odxtools. It does flips.</p>
+<p><strong>OID</strong><br>An optional extra identifier that ODX elements can carry next to their ID.</p>
+<p><strong>Identifiable element</strong><br>An ODX element with an ID, and so possibly an OID.</p>
+<p><strong>SINGLE-ECU-JOB</strong><br>A diagnostic job that the ECU doesn’t provide natively; external programs define it.</p>
+<p><strong>COMPARAM</strong><br>A communication parameter of a diagnostic protocol.</p>
+<p><strong>DOP</strong><br>Data object property: the ODX description of how a parameter’s bytes become a value and back. A DTC-DOP does this for trouble codes.</p>
+<p><strong>LINEAR</strong><br>A conversion that computes the physical value as (offset + factor × internal value) / denominator.</p>
+<p><strong>PHYS-CONST</strong><br>A parameter with a fixed physical value.</p>
+<p><strong>Internal value</strong><br>The number a parameter carries in the message, before a conversion such as a TEXTTABLE turns it into the physical value.</p>
+<p><strong>TEXTTABLE</strong><br>A conversion that maps ranges of internal values to texts.</p>
+<p><strong>MULTIPLEXER</strong><br>An ODX structure that picks one of several layouts by the value of a switch key, like a switch statement. Each case covers a range of keys.</p>
+<p><strong>COMPU-SCALE</strong><br>One range in a conversion, with a lower and an upper limit.</p>
+<p><strong>INTERVAL-TYPE</strong><br>Whether a limit includes its value (CLOSED), excludes it (OPEN) or doesn’t exist (INFINITE).</p>
+<p><strong>Strict mode</strong><br>odxtools’ default: errors raise. Non-strict mode logs a warning and carries on.</p>
+<p><strong>odxraise()</strong><br>odxtools’ error helper: raises in strict mode, warns otherwise. Annotated <code>NoReturn</code>.</p>
+<p><strong>typing.cast</strong><br>A Python function that tells the type checker a value’s type and returns the value unchanged.</p>
+<p><strong>NoReturn</strong><br>A Python type hint for a function that never returns normally.</p>
+<p><strong>Weak reference</strong><br>A Python reference that doesn’t keep its target alive; a weakref proxy stands in for the target.</p>
+<p><strong>pickle</strong><br>Python’s module for turning objects into bytes and back.</p>
+<p><strong>Jinja macro</strong><br>A reusable piece of a Jinja template. odxtools writes ODX files from templates.</p>
+<p><strong>snoop</strong><br>An odxtools command that decodes diagnostic messages from CAN bus traffic.</p>
+<p><strong>CAN ID</strong><br>The identifier on a message on a CAN bus, the network inside most vehicles.</p>
+<p><strong>DoIP</strong><br>Diagnostics over IP: diagnostic messages carried over Ethernet instead of CAN.</p>
+<p><strong>DTC</strong><br>Diagnostic trouble code: a fault an ECU records.</p>
+<p><strong>Environment data</strong><br>Extra values an ECU stores with a DTC, described in ODX by an ENV-DATA-DESC.</p>
+<h3>Sources and further reading</h3>
+<p><strong>The project</strong><br><a href="https://github.com/mercedes-benz/odxtools">mercedes-benz/odxtools</a> on GitHub, and <a href="https://pypi.org/project/odxtools/">odxtools on PyPI</a>.</p>
+<p><strong>The pull requests</strong><br><a href="https://github.com/mercedes-benz/odxtools/pull/601">#601</a>, <a href="https://github.com/mercedes-benz/odxtools/pull/603">#603</a>, <a href="https://github.com/mercedes-benz/odxtools/pull/604">#604</a>, <a href="https://github.com/mercedes-benz/odxtools/pull/605">#605</a>, <a href="https://github.com/mercedes-benz/odxtools/pull/606">#606</a>, <a href="https://github.com/mercedes-benz/odxtools/pull/607">#607</a> and <a href="https://github.com/mercedes-benz/odxtools/pull/611">#611</a>, with every review comment quoted here; the later <a href="https://github.com/mercedes-benz/odxtools/pull/612">#612</a>, <a href="https://github.com/mercedes-benz/odxtools/pull/613">#613</a>, <a href="https://github.com/mercedes-benz/odxtools/pull/614">#614</a> and <a href="https://github.com/mercedes-benz/odxtools/pull/615">#615</a>; and <a href="https://github.com/mercedes-benz/odxtools/pull/580">#580</a>, the multiplexer fix the TEXTTABLE fix follows.</p>
+<p><strong>typing.cast</strong><br><a href="https://docs.python.org/3/library/typing.html#typing.cast">Python docs: <code>typing.cast</code></a> (returns the value unchanged) and <a href="https://docs.python.org/3/library/typing.html#typing.NoReturn"><code>typing.NoReturn</code></a>.</p>
+<p><strong>Unreachable code</strong><br><a href="https://mypy.readthedocs.io/en/stable/common_issues.html#unreachable-code">mypy: unreachable code</a>, why mypy doesn’t check lines it thinks can’t run, and the <a href="https://mypy.readthedocs.io/en/stable/command_line.html#cmdoption-mypy-warn-unreachable"><code>--warn-unreachable</code></a> option.</p>
+<p><strong>Weak references</strong><br><a href="https://docs.python.org/3/library/weakref.html">Python docs: <code>weakref</code></a> and <a href="https://docs.python.org/3/library/pickle.html"><code>pickle</code></a>.</p>
+<p><strong>About this edition</strong><br>Nothing was renamed. The pull request numbers, the reviewers’ handles and the file and function names are real and public.</p>
+</article>
+</body>
+</html>
