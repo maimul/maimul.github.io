@@ -55,10 +55,7 @@
 <p>A git <strong>commit</strong> is a small text record: which snapshot of the files it points to (<code>tree</code>), which commit came before (<code>parent</code>), an <code>author</code> line, a <code>committer</code> line, and the message. The author wrote the change. The committer put it into the repository. Most of the time they are the same person.</p>
 <p>Both lines come from <code>user.name</code> and <code>user.email</code> in your git settings, and git never checks them against anything. I tried it in an empty scratch repository, without logging in to anything. <code>-c</code> sets a git setting for this one command, and <code>--allow-empty</code> lets a commit carry no file changes. In the last line, <code>%an</code> and <code>%ae</code> print the author’s name and email:</p>
 <p><strong>any scratch repository:</strong> Commit as somebody else</p>
-<pre>git -c user.name=&quot;Ada Lovelace&quot; \
-    -c user.email=&quot;ada@example.com&quot; \
-    commit --allow-empty -m &quot;Add notes&quot;
-git log -1 --format=&#x27;%an &lt;%ae&gt;&#x27;</pre>
+<pre>git -c user.name=&quot;Ada Lovelace&quot; \<br>&nbsp;&nbsp;&nbsp;&nbsp;-c user.email=&quot;ada@example.com&quot; \<br>&nbsp;&nbsp;&nbsp;&nbsp;commit --allow-empty -m &quot;Add notes&quot;<br>git log -1 --format=&#x27;%an &lt;%ae&gt;&#x27;</pre>
 <h3>what git printed</h3>
 <pre>Ada Lovelace &lt;ada@example.com&gt;</pre>
 <p>Git accepted it without a question. GitHub’s own documentation says it plainly: git lets you set the author of your changes and the identity of the committer, which makes it hard for other people to be confident a commit was really made by you.</p>
@@ -125,20 +122,16 @@ git log -1 --format=&#x27;%an &lt;%ae&gt;&#x27;</pre>
 <h3>1. Check your versions</h3>
 <p>SSH signing arrived in git 2.34. Git does the signing through <code>ssh-keygen</code>, OpenSSH’s key tool, and the same release notes warn that the one in OpenSSH 8.7 is broken for this and say to update to 8.8. So: git 2.34 or later, OpenSSH 8.8 or later. I ran git 2.54 with OpenSSH 10.5.</p>
 <p><strong>your machine:</strong> git 2.34 or later, OpenSSH 8.8 or later</p>
-<pre>git --version
-ssh -V</pre>
+<pre>git --version<br>ssh -V</pre>
 <h3>2. Make a key just for signing</h3>
 <p>This writes the private key to <code>~/.ssh/id_ed25519_signing</code> and the public key beside it with <code>.pub</code> on the end: <code>-t</code> picks the key type, <code>-C</code> adds a comment to the public key, and <code>-f</code> names the file. Give it a passphrase when asked. The second command loads the key into <code>ssh-agent</code>, the program that holds unlocked keys, so git can sign without asking while the key stays loaded. If the agent is empty, git asks for the passphrase, and a tool with no terminal to ask in just waits. <code>ssh-add -l</code> lists the keys the agent holds. On macOS, <code>--apple-use-keychain</code> also stores the passphrase in the Keychain; on Linux, use plain <code>ssh-add</code>.</p>
 <p><strong>your machine (macOS):</strong> Create the key and load it</p>
-<pre>ssh-keygen -t ed25519 -C &quot;git signing&quot; \
-  -f ~/.ssh/id_ed25519_signing
-ssh-add --apple-use-keychain ~/.ssh/id_ed25519_signing</pre>
+<pre>ssh-keygen -t ed25519 -C &quot;git signing&quot; \<br>&nbsp;&nbsp;-f ~/.ssh/id_ed25519_signing<br>ssh-add --apple-use-keychain ~/.ssh/id_ed25519_signing</pre>
 <h3>3. Register the public key as a signing key</h3>
 <p>On GitHub: Settings, then SSH and GPG keys, then New SSH key. Set <strong>Key type</strong> to <strong>Signing Key</strong> and paste the contents of the <code>.pub</code> file. An SSH key you already use to log in doesn’t count until it is added again with this type: authentication and signing are separate lists.</p>
 <p><code>gh</code>, GitHub’s command-line tool, can do the same. Its <code>--type</code> defaults to <code>authentication</code>, so say <code>signing</code>. It also needs a scope for signing keys that your <code>gh</code> login may not have; if the upload fails, <code>gh auth refresh -s admin:ssh_signing_key</code> adds it.</p>
 <p><strong>your machine:</strong> Or upload it with gh</p>
-<pre>gh ssh-key add ~/.ssh/id_ed25519_signing.pub \
-  --type signing --title &quot;laptop signing key&quot;</pre>
+<pre>gh ssh-key add ~/.ssh/id_ed25519_signing.pub \<br>&nbsp;&nbsp;--type signing --title &quot;laptop signing key&quot;</pre>
 <h3>4. Check the email git will write</h3>
 <p>GitHub ties a signature to you through the committer email. Print the one git uses in this repository and make sure it is listed, and verified, under Settings, then Emails. Repositories can override the global value, so check inside the repository you’ll push from.</p>
 <p><strong>in the repository:</strong> The email on your next commit</p>
@@ -146,20 +139,11 @@ ssh-add --apple-use-keychain ~/.ssh/id_ed25519_signing</pre>
 <h3>5. Tell git to sign</h3>
 <p>These are git’s own settings. <code>gpg.format ssh</code> picks SSH signatures over GPG, the default. <code>user.signingkey</code> points at the <strong>public</strong> key file; git finds the private half in the agent, or in the private key file beside it. <code>commit.gpgsign</code> and <code>tag.gpgsign</code> sign every commit and tag from now on. Without them you’d pass <code>-S</code> to each <code>git commit</code>.</p>
 <p><strong>your machine:</strong> Sign every commit and tag</p>
-<pre>git config --global gpg.format ssh
-git config --global user.signingkey \
-  ~/.ssh/id_ed25519_signing.pub
-git config --global commit.gpgsign true
-git config --global tag.gpgsign true</pre>
+<pre>git config --global gpg.format ssh<br>git config --global user.signingkey \<br>&nbsp;&nbsp;~/.ssh/id_ed25519_signing.pub<br>git config --global commit.gpgsign true<br>git config --global tag.gpgsign true</pre>
 <h3>6. Let git verify on your own machine</h3>
 <p>Git won’t verify an SSH signature until it has an <strong>allowed signers</strong> file: one line per trusted key, an email first, then the public key. Write yours, point git at it, make a test commit and ask for its status letter. Do this in a scratch repository, so the test commit doesn’t end up on a real branch. <code>awk</code> keeps the key type and the key from the <code>.pub</code> file and leaves out the comment after them, as I did in my test. <code>%G?</code> is git’s placeholder for the status letter and <code>%h</code> the short hash.</p>
 <p><strong>any scratch repository:</strong> Trust your own key, then check</p>
-<pre>key=$(awk &#x27;{print $1, $2}&#x27; ~/.ssh/id_ed25519_signing.pub)
-echo &quot;you@example.com $key&quot; &gt; ~/.ssh/allowed_signers
-git config --global gpg.ssh.allowedSignersFile \
-  ~/.ssh/allowed_signers
-git commit --allow-empty -m &quot;Test signing&quot;
-git log -1 --format=&#x27;%G? %h %s&#x27;</pre>
+<pre>key=$(awk &#x27;{print $1, $2}&#x27; ~/.ssh/id_ed25519_signing.pub)<br>echo &quot;you@example.com $key&quot; &gt; ~/.ssh/allowed_signers<br>git config --global gpg.ssh.allowedSignersFile \<br>&nbsp;&nbsp;~/.ssh/allowed_signers<br>git commit --allow-empty -m &quot;Test signing&quot;<br>git log -1 --format=&#x27;%G? %h %s&#x27;</pre>
 <p><em>Letter</em></p>
 <h3>G</h3>
 <p>Git’s meaning: Good signature.</p>
@@ -179,15 +163,13 @@ git log -1 --format=&#x27;%G? %h %s&#x27;</pre>
 <p><strong>on the branch:</strong> One commit</p>
 <pre>git commit --amend --no-edit -S</pre>
 <p><strong>on the branch:</strong> Every commit since main</p>
-<pre>git rebase --exec \
-  &#x27;git commit --amend --no-edit -S --allow-empty&#x27; main</pre>
+<pre>git rebase --exec \<br>&nbsp;&nbsp;&#x27;git commit --amend --no-edit -S --allow-empty&#x27; main</pre>
 <p><strong>on the branch:</strong> Replace the branch on GitHub</p>
 <pre>git push --force-with-lease origin my-branch</pre>
 <h3>8. Check the stamp on GitHub</h3>
 <p>Open the commit on GitHub and look for the Verified stamp beside it, or ask the API. <code>COMMIT</code> is the full hash from <code>git rev-parse HEAD</code>, and <code>--jq</code> picks two fields out of GitHub’s answer. A good result is <code>verified: true</code> with <code>reason: valid</code>. Any other <code>reason</code> names what failed; the checklist below lists the ones you’re likely to meet.</p>
 <p><strong>anywhere with gh:</strong> What GitHub made of the signature</p>
-<pre>gh api repos/OWNER/REPO/commits/COMMIT \
-  --jq &#x27;.commit.verification | {verified, reason}&#x27;</pre>
+<pre>gh api repos/OWNER/REPO/commits/COMMIT \<br>&nbsp;&nbsp;--jq &#x27;.commit.verification | {verified, reason}&#x27;</pre>
 <h2>What each merge button does with signatures</h2>
 <p>A pull request offers up to three ways in, and they differ in who writes the commits that land on the branch. That decides who can sign them.</p>
 <p><strong>Create a merge commit</strong> keeps your commits as they are and adds one merge commit that GitHub writes and signs. Your commits arrive on the branch unchanged, so each one needs its own verified signature.</p>
@@ -213,8 +195,7 @@ git log -1 --format=&#x27;%G? %h %s&#x27;</pre>
 <p>The commit changed after it was signed. Don’t trust it. Fetch the commit again from its source.</p>
 <h3>7. You need one commit unsigned, or one signed</h3>
 <p>Both are flags of <code>git commit</code> that override the setting once.</p>
-<pre>git commit --no-gpg-sign -m &quot;...&quot;
-git commit -S -m &quot;...&quot;</pre>
+<pre>git commit --no-gpg-sign -m &quot;...&quot;<br>git commit -S -m &quot;...&quot;</pre>
 <h3>8. Squash and merge is blocked too</h3>
 <p>Unsigned commits on the head branch can block it. Sign them, or ask someone with permission to bypass the branch’s rules.</p>
 <h3>Key takeaways</h3>

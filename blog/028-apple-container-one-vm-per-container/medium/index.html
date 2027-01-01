@@ -154,11 +154,7 @@
 <p>This starts the API server, <code>container-apiserver</code>. The first time, it offers to install the recommended Linux kernel; answer <code>y</code>. The tutorial shows this prompt (the URL is shortened here):</p>
 <p><strong>Mac Terminal:</strong> Start the API server</p>
 <pre>container system start</pre>
-<pre>Verifying apiserver is running...
-Installing base container filesystem...
-No default kernel configured.
-Install the recommended default kernel from [https://github.com/kata-containers/…]? [Y/n]: y
-Installing kernel...</pre>
+<pre>Verifying apiserver is running...<br>Installing base container filesystem...<br>No default kernel configured.<br>Install the recommended default kernel from [https://github.com/kata-containers/…]? [Y/n]: y<br>Installing kernel...</pre>
 <h3>4. Run your first container</h3>
 <p>This pulls the <code>alpine</code> image, runs it in a lightweight Linux VM, prints <code>hello</code>, and removes the container when it exits (<code>--rm</code>).</p>
 <p><strong>Mac Terminal:</strong> Run a one-line Linux container</p>
@@ -174,9 +170,7 @@ Installing kernel...</pre>
 <h3>6. See each container’s own VM</h3>
 <p>This check is my own, put together from documented commands, and the docs don’t show its output, so take it as what should happen. Start two web servers. If each has its own VM, <code>container list</code> should give each its own address in the IP column, one you can reach from your Mac with <code>curl</code>, and <code>container stats</code> should show each against its own memory limit, the 1 GB its VM gets unless you set one.</p>
 <p><strong>Mac Terminal:</strong> Start two servers, then list them</p>
-<pre>container run -d --rm --name web1 python:alpine python3 -m http.server 8000
-container run -d --rm --name web2 python:alpine python3 -m http.server 8000
-container list</pre>
+<pre>container run -d --rm --name web1 python:alpine python3 -m http.server 8000<br>container run -d --rm --name web2 python:alpine python3 -m http.server 8000<br>container list</pre>
 <p><strong>Mac Terminal:</strong> Each one’s own memory limit</p>
 <pre>container stats --no-stream web1 web2</pre>
 <p><strong>Mac Terminal:</strong> Reach web1 by its address: replace &lt;web1-ip&gt; with the address from the IP column before running</p>
@@ -184,13 +178,11 @@ container list</pre>
 <h3>7. Stop everything</h3>
 <p>Stopping the two servers removes them (they were started with <code>--rm</code>). Then stop the API server.</p>
 <p><strong>Mac Terminal:</strong> Clean up</p>
-<pre>container stop web1 web2
-container system stop</pre>
+<pre>container stop web1 web2<br>container system stop</pre>
 <h2>When container misbehaves: check these in order</h2>
 <h3>1. Every command fails</h3>
 <p>The API server isn’t running. Start it, then ask it for a health check.</p>
-<pre>container system start
-container system status</pre>
+<pre>container system start<br>container system status</pre>
 <h3>2. It says no kernel is configured</h3>
 <p>Answer <code>y</code> at the prompt, or install the recommended kernel yourself.</p>
 <pre>container system kernel set --recommended</pre>
@@ -200,31 +192,21 @@ container system status</pre>
 <h3>4. Names don’t resolve</h3>
 <p>The DNS setup has two sides, and you need both: the container side (a domain in the config file, then a restart) and the Mac side (a resolver file, which asks for your password).</p>
 <h3>In ~/.config/container/config.toml</h3>
-<pre>[dns]
-domain = &quot;test&quot;</pre>
+<pre>[dns]<br>domain = &quot;test&quot;</pre>
 <h3>Then in Terminal</h3>
-<pre>container system stop
-container system start
-sudo container system dns create test</pre>
+<pre>container system stop<br>container system start<br>sudo container system dns create test</pre>
 <h3>5. Memory keeps climbing</h3>
 <p>Memory freed inside a container isn’t returned to macOS. Activity Monitor shows what each container’s VM holds on your Mac; <code>container stats</code> shows what Linux uses inside each one, against that container’s limit. Restart the big ones, and keep each one’s <code>--memory</code> ceiling no higher than it needs.</p>
 <pre>container stats --no-stream</pre>
 <h3>6. The disk fills up</h3>
 <p>Disk images don’t shrink on their own. See where the space went, remove stopped containers and untagged images, and return a running container’s freed blocks (replace <code>&lt;name&gt;</code> with its name before running).</p>
-<pre>container system df
-container prune
-container image prune
-container clean &lt;name&gt;</pre>
+<pre>container system df<br>container prune<br>container image prune<br>container clean &lt;name&gt;</pre>
 <h3>7. Time Machine hangs on container’s data</h3>
 <p>Check whether the two big folders are excluded. From release 1.7.1 on, <code>container</code> excludes them when they’re first created; if yours existed before that, exclude them yourself (these are macOS <code>tmutil</code> commands, not <code>container</code> ones). Named volumes stay in your backups; files written only inside a container’s own filesystem won’t be.</p>
-<pre>cd ~/Library/Application\ Support/com.apple.container
-tmutil isexcluded snapshots containers
-tmutil addexclusion snapshots containers</pre>
+<pre>cd ~/Library/Application\ Support/com.apple.container<br>tmutil isexcluded snapshots containers<br>tmutil addexclusion snapshots containers</pre>
 <h3>8. An upgrade won’t take</h3>
 <p>Stop the API server first, then run the update script and start again.</p>
-<pre>container system stop
-/usr/local/bin/update-container.sh
-container system start</pre>
+<pre>container system stop<br>/usr/local/bin/update-container.sh<br>container system start</pre>
 <h3>Key takeaways</h3>
 <ol><li><strong>Every Mac container tool uses a VM.</strong> The question that matters is whether your containers share one.</li><li><strong>A VM per container buys a wall and private mounts.</strong> It costs memory that only comes back when the container restarts.</li><li><strong>OCI images are the common currency.</strong> The same image runs in any of these tools, so you can pick the tool per job.</li></ol>
 <p>I’ve opened issue #2704 on the project. It proposes a way to keep data from before 1.7.1 out of Time Machine backups and, as the contributing guide asks, puts the design questions to the maintainers before any code. Which brings me back to that backup stuck at 10%. The one big shared VM was never there: just a row of small ones, and beside them on your Mac, the large sparse files Time Machine was trying to read.</p>

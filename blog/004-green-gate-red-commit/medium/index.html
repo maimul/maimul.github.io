@@ -88,13 +88,7 @@
 <p><em><strong>Quote marks the shell ignores and shlex counts.</strong> With five apostrophes, the last one is still open when the command ends. That night’s closest test had four, an even number, so shlex could read it and the guard blocked it.</em></p>
 <p>Try it yourself, no guard needed. With four apostrophes, shlex splits the command into words. With three, it stops with an error.</p>
 <p><strong>Any terminal with python3:</strong> Even splits, odd fails</p>
-<pre>python3 - &lt;&lt;&#x27;PY&#x27;
-import shlex
-even = &quot;git commit -F - &lt;&lt;&#x27;EOF&#x27;\nCI&#x27;s and the job&#x27;s\nEOF&quot;
-odd = &quot;git commit -F - &lt;&lt;&#x27;EOF&#x27;\nit&#x27;s done\nEOF&quot;
-print(shlex.split(even)[:2])  # [&#x27;git&#x27;, &#x27;commit&#x27;]
-shlex.split(odd)  # ValueError: No closing quotation
-PY</pre>
+<pre>python3 - &lt;&lt;&#x27;PY&#x27;<br>import shlex<br>even = &quot;git commit -F - &lt;&lt;&#x27;EOF&#x27;\nCI&#x27;s and the job&#x27;s\nEOF&quot;<br>odd = &quot;git commit -F - &lt;&lt;&#x27;EOF&#x27;\nit&#x27;s done\nEOF&quot;<br>print(shlex.split(even)[:2])  # [&#x27;git&#x27;, &#x27;commit&#x27;]<br>shlex.split(odd)  # ValueError: No closing quotation<br>PY</pre>
 <blockquote>“When a guard can’t tell, it must block.”</blockquote>
 <h2>Make “I can’t tell” mean block</h2>
 <p>The fix is a rule more than a line of code. Until the guard is sure a command is not a commit, it treats it as one and checks it. If it can’t read a command, it assumes a commit. And once it’s checking, anything that goes wrong blocks the command and says why. Engineers call this failing closed.</p>
@@ -114,128 +108,21 @@ PY</pre>
 <p>Here’s the version I use now, in five steps: a script that fingerprints your files, two lines that save the fingerprint when preflight passes, the guard that compares the saved fingerprint with a fresh one, the setting that tells Claude Code to run the guard, and four tests. If you only want the rule, you can skip the code.</p>
 <h3>1. Take a fingerprint of your files</h3>
 <p>Preflight and the guard must agree on which files were checked. This script turns your last commit, your changes and any new files into one short code, the fingerprint. Change any file and the fingerprint changes. The <code>|| echo gone</code> line keeps it going if a temporary file disappears while it runs. Save it as <code>scripts/fingerprint.sh</code> and make it runnable with <code>chmod +x</code>.</p>
-<pre>#!/usr/bin/env bash
-# One fingerprint (a SHA-256 hash) of HEAD,
-# the diff and untracked files.
-set -euo pipefail
-ROOT=&quot;$(cd &quot;$(dirname &quot;${BASH_SOURCE[0]}&quot;)/..&quot; &amp;&amp; pwd)&quot;
-cd &quot;$ROOT&quot;
-{
-  git rev-parse HEAD 2&gt;/dev/null || echo no-head
-  git diff HEAD 2&gt;/dev/null || git diff --cached
-  git ls-files -o --exclude-standard | sort |
-    while IFS= read -r f; do
-      # A file can vanish mid-run: record it as
-      # &quot;gone&quot; instead of dying under set -e.
-      printf &#x27;%s &#x27; &quot;$f&quot;
-      { shasum -a 256 &quot;$f&quot; 2&gt;/dev/null |
-          cut -d&#x27; &#x27; -f1; } || echo gone
-    done
-} | shasum -a 256 | cut -d&#x27; &#x27; -f1</pre>
+<pre>#!/usr/bin/env bash<br># One fingerprint (a SHA-256 hash) of HEAD,<br># the diff and untracked files.<br>set -euo pipefail<br>ROOT=&quot;$(cd &quot;$(dirname &quot;${BASH_SOURCE[0]}&quot;)/..&quot; &amp;&amp; pwd)&quot;<br>cd &quot;$ROOT&quot;<br>{<br>&nbsp;&nbsp;git rev-parse HEAD 2&gt;/dev/null || echo no-head<br>&nbsp;&nbsp;git diff HEAD 2&gt;/dev/null || git diff --cached<br>&nbsp;&nbsp;git ls-files -o --exclude-standard | sort |<br>&nbsp;&nbsp;&nbsp;&nbsp;while IFS= read -r f; do<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;# A file can vanish mid-run: record it as<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;# &quot;gone&quot; instead of dying under set -e.<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;printf &#x27;%s &#x27; &quot;$f&quot;<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{ shasum -a 256 &quot;$f&quot; 2&gt;/dev/null |<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;cut -d&#x27; &#x27; -f1; } || echo gone<br>&nbsp;&nbsp;&nbsp;&nbsp;done<br>} | shasum -a 256 | cut -d&#x27; &#x27; -f1</pre>
 <h3>2. Save the fingerprint when preflight passes</h3>
 <p>Add these lines at the very end of preflight. If any check failed, preflight stops before it gets here, so nothing is saved. The guard’s messages call the saved fingerprint the stamp.</p>
-<pre># The last lines of preflight.sh
-ROOT=&quot;$(git rev-parse --show-toplevel)&quot;
-&quot;$ROOT/scripts/fingerprint.sh&quot; &gt; &quot;$ROOT/.git/checks-passed&quot;
-echo &quot;preflight passed: safe to commit&quot;</pre>
+<pre># The last lines of preflight.sh<br>ROOT=&quot;$(git rev-parse --show-toplevel)&quot;<br>&quot;$ROOT/scripts/fingerprint.sh&quot; &gt; &quot;$ROOT/.git/checks-passed&quot;<br>echo &quot;preflight passed: safe to commit&quot;</pre>
 <h3>3. Write the guard: when unsure, it’s a commit</h3>
 <p>Claude Code passes the guard a little JSON on its standard input, with the command under <code>tool_input.command</code>, and sets <code>CLAUDE_PROJECT_DIR</code> to the folder the session started in. First, if the command doesn’t contain the word commit, allow it. Then read it with shlex, splitting at <code>;</code>, <code>&amp;&amp;</code>, <code>|</code> and brackets too: if it’s clearly not a git commit, allow it, and if shlex can’t read it, treat it as a commit. Last, compare the saved fingerprint with a fresh one, and block with a reason if anything is missing, fails or doesn’t match. Save it as <code>scripts/hooks/commit-guard.sh</code> and make it runnable with <code>chmod +x</code>.</p>
 <p>It protects against mistakes, not against someone trying to sneak past. A commit hidden inside <code>bash -c &quot;…&quot;</code> is just text to it.</p>
-<pre>#!/usr/bin/env bash
-# Claude Code PreToolUse hook, matcher &quot;Bash&quot;.
-# Blocks `git commit` until preflight passed for
-# this exact tree. Exit 2 blocks. By default ANY
-# other exit allows, so every unproven path ends
-# in block().
-set -uo pipefail
-ROOT=&quot;${CLAUDE_PROJECT_DIR:-$PWD}&quot;
-
-block() {
-  echo &quot;BLOCKED: $1&quot; &gt;&amp;2
-  echo &quot;Run ./preflight.sh, then commit.&quot; &gt;&amp;2
-  exit 2
-}
-
-input=&quot;$(cat)&quot;
-
-# 1. Cheap filter: only a sure &quot;no&quot; exits 0.
-case &quot;$input&quot; in *commit*) ;; *) exit 0 ;; esac
-
-# 2. Is it a commit? Only a clear &quot;other&quot; escapes.
-kind=&quot;$(printf &#x27;%s&#x27; &quot;$input&quot; | python3 -c &#x27;
-import json, shlex, sys
-
-def kind(cmd):
-    # Split like a shell, and at ; &amp;&amp; | ( ) too.
-    lex = shlex.shlex(cmd, posix=True,
-                      punctuation_chars=True)
-    lex.whitespace_split = True
-    lex.commenters = &quot;&quot;
-    try:
-        w = list(lex)
-    except ValueError:  # unbalanced quotes
-        return &quot;commit&quot;
-    opt = {&quot;-C&quot;, &quot;-c&quot;, &quot;--git-dir&quot;, &quot;--work-tree&quot;}
-    for i, t in enumerate(w):
-        if t.rsplit(&quot;/&quot;, 1)[-1] != &quot;git&quot;:
-            continue
-        j = i + 1
-        while j &lt; len(w) and w[j].startswith(&quot;-&quot;):
-            j += 2 if w[j] in opt else 1
-        if j &lt; len(w) and w[j] == &quot;commit&quot;:
-            return &quot;commit&quot;
-    return &quot;other&quot;
-
-print(kind(json.load(sys.stdin)[&quot;tool_input&quot;][&quot;command&quot;]))
-&#x27;)&quot;
-[ &quot;$kind&quot; = &quot;other&quot; ] &amp;&amp; exit 0
-
-# 3. In scope now. Every failure below blocks.
-stamp=&quot;$ROOT/.git/checks-passed&quot;
-[ -s &quot;$stamp&quot; ] || block &quot;no preflight stamp&quot;
-now=&quot;$(&quot;$ROOT/scripts/fingerprint.sh&quot;)&quot; \
-  || block &quot;could not take a fingerprint&quot;
-[ -n &quot;$now&quot; ] || block &quot;empty fingerprint&quot;
-[ &quot;$now&quot; = &quot;$(cat &quot;$stamp&quot;)&quot; ] \
-  || block &quot;preflight has not passed for this tree&quot;
-exit 0</pre>
+<pre>#!/usr/bin/env bash<br># Claude Code PreToolUse hook, matcher &quot;Bash&quot;.<br># Blocks `git commit` until preflight passed for<br># this exact tree. Exit 2 blocks. By default ANY<br># other exit allows, so every unproven path ends<br># in block().<br>set -uo pipefail<br>ROOT=&quot;${CLAUDE_PROJECT_DIR:-$PWD}&quot;<br>&nbsp;<br>block() {<br>&nbsp;&nbsp;echo &quot;BLOCKED: $1&quot; &gt;&amp;2<br>&nbsp;&nbsp;echo &quot;Run ./preflight.sh, then commit.&quot; &gt;&amp;2<br>&nbsp;&nbsp;exit 2<br>}<br>&nbsp;<br>input=&quot;$(cat)&quot;<br>&nbsp;<br># 1. Cheap filter: only a sure &quot;no&quot; exits 0.<br>case &quot;$input&quot; in *commit*) ;; *) exit 0 ;; esac<br>&nbsp;<br># 2. Is it a commit? Only a clear &quot;other&quot; escapes.<br>kind=&quot;$(printf &#x27;%s&#x27; &quot;$input&quot; | python3 -c &#x27;<br>import json, shlex, sys<br>&nbsp;<br>def kind(cmd):<br>&nbsp;&nbsp;&nbsp;&nbsp;# Split like a shell, and at ; &amp;&amp; | ( ) too.<br>&nbsp;&nbsp;&nbsp;&nbsp;lex = shlex.shlex(cmd, posix=True,<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;punctuation_chars=True)<br>&nbsp;&nbsp;&nbsp;&nbsp;lex.whitespace_split = True<br>&nbsp;&nbsp;&nbsp;&nbsp;lex.commenters = &quot;&quot;<br>&nbsp;&nbsp;&nbsp;&nbsp;try:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;w = list(lex)<br>&nbsp;&nbsp;&nbsp;&nbsp;except ValueError:  # unbalanced quotes<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return &quot;commit&quot;<br>&nbsp;&nbsp;&nbsp;&nbsp;opt = {&quot;-C&quot;, &quot;-c&quot;, &quot;--git-dir&quot;, &quot;--work-tree&quot;}<br>&nbsp;&nbsp;&nbsp;&nbsp;for i, t in enumerate(w):<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if t.rsplit(&quot;/&quot;, 1)[-1] != &quot;git&quot;:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;j = i + 1<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;while j &lt; len(w) and w[j].startswith(&quot;-&quot;):<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;j += 2 if w[j] in opt else 1<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if j &lt; len(w) and w[j] == &quot;commit&quot;:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return &quot;commit&quot;<br>&nbsp;&nbsp;&nbsp;&nbsp;return &quot;other&quot;<br>&nbsp;<br>print(kind(json.load(sys.stdin)[&quot;tool_input&quot;][&quot;command&quot;]))<br>&#x27;)&quot;<br>[ &quot;$kind&quot; = &quot;other&quot; ] &amp;&amp; exit 0<br>&nbsp;<br># 3. In scope now. Every failure below blocks.<br>stamp=&quot;$ROOT/.git/checks-passed&quot;<br>[ -s &quot;$stamp&quot; ] || block &quot;no preflight stamp&quot;<br>now=&quot;$(&quot;$ROOT/scripts/fingerprint.sh&quot;)&quot; \<br>&nbsp;&nbsp;|| block &quot;could not take a fingerprint&quot;<br>[ -n &quot;$now&quot; ] || block &quot;empty fingerprint&quot;<br>[ &quot;$now&quot; = &quot;$(cat &quot;$stamp&quot;)&quot; ] \<br>&nbsp;&nbsp;|| block &quot;preflight has not passed for this tree&quot;<br>exit 0</pre>
 <h3>4. Tell Claude Code to run it</h3>
 <p>Add this to <code>.claude/settings.json</code> in your repo. <code>PreToolUse</code> means “before the agent uses a tool”, and <code>&quot;matcher&quot;: &quot;Bash&quot;</code> narrows that to shell commands, which is how the agent commits. <code>&quot;onFailure&quot;: &quot;block&quot;</code> (Claude Code v2.1.295 or later) also blocks when the guard itself fails: it ends with any exit code other than 0 or 2, crashes, won’t start or runs too long. A broken guard then blocks every command until you fix it. That’s on purpose: you’ll notice.</p>
-<pre>{
-  &quot;hooks&quot;: {
-    &quot;PreToolUse&quot;: [
-      {
-        &quot;matcher&quot;: &quot;Bash&quot;,
-        &quot;hooks&quot;: [
-          {
-            &quot;type&quot;: &quot;command&quot;,
-            &quot;command&quot;: &quot;\&quot;$CLAUDE_PROJECT_DIR\&quot;/scripts/hooks/commit-guard.sh&quot;,
-            &quot;onFailure&quot;: &quot;block&quot;
-          }
-        ]
-      }
-    ]
-  }
-}</pre>
+<pre>{<br>&nbsp;&nbsp;&quot;hooks&quot;: {<br>&nbsp;&nbsp;&nbsp;&nbsp;&quot;PreToolUse&quot;: [<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&quot;matcher&quot;: &quot;Bash&quot;,<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&quot;hooks&quot;: [<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;{<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&quot;type&quot;: &quot;command&quot;,<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&quot;command&quot;: &quot;\&quot;$CLAUDE_PROJECT_DIR\&quot;/scripts/hooks/commit-guard.sh&quot;,<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&quot;onFailure&quot;: &quot;block&quot;<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;]<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;}<br>&nbsp;&nbsp;&nbsp;&nbsp;]<br>&nbsp;&nbsp;}<br>}</pre>
 <h3>5. Prove it blocks: try to break it</h3>
 <p>Run this from your repo root. It works in a temporary folder, so your real files aren’t touched. Each test prints the guard’s exit code. You want exit code 0 for the first test and exit code 2 for the other three. The third test is the shape that got past my old guard. The fourth uses a fingerprint script that always fails. My old guard printed exit code 0 for all four: the third went through the can’t-read hole (hole 1), and the second and fourth through the fingerprint hole (hole 2), because the temporary folder has no working fingerprint script.</p>
 <p><strong>Repo root, bash or zsh:</strong> Four tests: want exit codes 0, 2, 2, 2</p>
-<pre>g=scripts/hooks/commit-guard.sh   # or your hook
-t=$(mktemp -d); mkdir -p &quot;$t/.git&quot; &quot;$t/scripts&quot;
-run() { CLAUDE_PROJECT_DIR=&quot;$t&quot; &quot;$g&quot; &gt;/dev/null 2&gt;&amp;1
-        echo &quot;$1: exit $?&quot;; }
-
-echo &#x27;{&quot;tool_input&quot;:{&quot;command&quot;:&quot;ls&quot;}}&#x27; | run &quot;ls (want 0)&quot;
-echo &#x27;{&quot;tool_input&quot;:{&quot;command&quot;:&quot;git commit -m x&quot;}}&#x27; \
-  | run &quot;commit, no stamp (want 2)&quot;
-run &quot;odd apostrophes (want 2)&quot; &lt;&lt;&#x27;JSON&#x27;
-{&quot;tool_input&quot;:{&quot;command&quot;:&quot;git commit -F - &lt;&lt;&#x27;EOF&#x27;\nit&#x27;s done\nEOF&quot;}}
-JSON
-echo stamp &gt; &quot;$t/.git/checks-passed&quot;
-printf &#x27;#!/bin/sh\nexit 1\n&#x27; &gt; &quot;$t/scripts/fingerprint.sh&quot;
-chmod +x &quot;$t/scripts/fingerprint.sh&quot;
-echo &#x27;{&quot;tool_input&quot;:{&quot;command&quot;:&quot;git commit -m x&quot;}}&#x27; \
-  | run &quot;fingerprint fails (want 2)&quot;</pre>
+<pre>g=scripts/hooks/commit-guard.sh   # or your hook<br>t=$(mktemp -d); mkdir -p &quot;$t/.git&quot; &quot;$t/scripts&quot;<br>run() { CLAUDE_PROJECT_DIR=&quot;$t&quot; &quot;$g&quot; &gt;/dev/null 2&gt;&amp;1<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;echo &quot;$1: exit $?&quot;; }<br>&nbsp;<br>echo &#x27;{&quot;tool_input&quot;:{&quot;command&quot;:&quot;ls&quot;}}&#x27; | run &quot;ls (want 0)&quot;<br>echo &#x27;{&quot;tool_input&quot;:{&quot;command&quot;:&quot;git commit -m x&quot;}}&#x27; \<br>&nbsp;&nbsp;| run &quot;commit, no stamp (want 2)&quot;<br>run &quot;odd apostrophes (want 2)&quot; &lt;&lt;&#x27;JSON&#x27;<br>{&quot;tool_input&quot;:{&quot;command&quot;:&quot;git commit -F - &lt;&lt;&#x27;EOF&#x27;\nit&#x27;s done\nEOF&quot;}}<br>JSON<br>echo stamp &gt; &quot;$t/.git/checks-passed&quot;<br>printf &#x27;#!/bin/sh\nexit 1\n&#x27; &gt; &quot;$t/scripts/fingerprint.sh&quot;<br>chmod +x &quot;$t/scripts/fingerprint.sh&quot;<br>echo &#x27;{&quot;tool_input&quot;:{&quot;command&quot;:&quot;git commit -m x&quot;}}&#x27; \<br>&nbsp;&nbsp;| run &quot;fingerprint fails (want 2)&quot;</pre>
 <p>Eight minutes after the bad commit, the agent ran its next commit command. This one didn’t stop at finding the line. It read the number in it, and if the number wasn’t 0, it printed <code>REFUSING TO COMMIT</code> and stopped. That’s the rule for any check: read the answer, and when you can’t read it, refuse.</p>
 <p>Finding revised</p>
 <h2>A guard let something through: check these in order</h2>
@@ -244,23 +131,16 @@ echo &#x27;{&quot;tool_input&quot;:{&quot;command&quot;:&quot;git commit -m x&qu
 <pre>grep -n &#x27;exit 0&#x27; scripts/hooks/*.sh</pre>
 <h3>2. Replay the exact command, then try to break it</h3>
 <p>Copy the real command from the session log into a file, not a shorter version. Claude Code keeps each session’s log as a <code>.jsonl</code> file under <code>~/.claude/projects/</code>, and the command sits in the input of the agent’s tool call. Feed it to the guard as JSON, the way Claude Code does. Then run the four tests.</p>
-<pre>python3 -c &#x27;import json,sys
-print(json.dumps({&quot;tool_input&quot;:
-  {&quot;command&quot;: open(sys.argv[1]).read()}}))&#x27; cmd.txt \
-  | scripts/hooks/commit-guard.sh; echo &quot;exit $?&quot;</pre>
+<pre>python3 -c &#x27;import json,sys<br>print(json.dumps({&quot;tool_input&quot;:<br>&nbsp;&nbsp;{&quot;command&quot;: open(sys.argv[1]).read()}}))&#x27; cmd.txt \<br>&nbsp;&nbsp;| scripts/hooks/commit-guard.sh; echo &quot;exit $?&quot;</pre>
 <h3>3. Make every exit explain itself</h3>
 <p>Print a reason whenever the guard blocks. When it allows a command, the agent never sees what it printed, so while you debug, write each allow to a log file.</p>
-<pre>log() { printf &#x27;%s %s\n&#x27; &quot;$(date +%T)&quot; &quot;$*&quot; \
-  &gt;&gt; &quot;$ROOT/.git/guard.log&quot;; }
-log &quot;allow: not a commit&quot;</pre>
+<pre>log() { printf &#x27;%s %s\n&#x27; &quot;$(date +%T)&quot; &quot;$*&quot; \<br>&nbsp;&nbsp;&gt;&gt; &quot;$ROOT/.git/guard.log&quot;; }<br>log &quot;allow: not a commit&quot;</pre>
 <h3>4. Read the number, not the line</h3>
 <p>This goes in the agent’s own commit command, before <code>git commit</code>, not in the guard. Take the number out of the line, and refuse anything that isn’t exactly 0, including a missing line.</p>
-<pre>ec=$(grep -o &#x27;preflight_exit=[0-9]*&#x27; pf.log | cut -d= -f2)
-[ &quot;$ec&quot; = &quot;0&quot; ] || { echo &quot;REFUSING TO COMMIT&quot;; exit 1; }</pre>
+<pre>ec=$(grep -o &#x27;preflight_exit=[0-9]*&#x27; pf.log | cut -d= -f2)<br>[ &quot;$ec&quot; = &quot;0&quot; ] || { echo &quot;REFUSING TO COMMIT&quot;; exit 1; }</pre>
 <h3>5. Fix every copy</h3>
 <p>If the guard lives in several repos, fix the one the others were copied from first, then compare each copy with it.</p>
-<pre>diff ../source-repo/scripts/hooks/commit-guard.sh \
-     scripts/hooks/commit-guard.sh</pre>
+<pre>diff ../source-repo/scripts/hooks/commit-guard.sh \<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;scripts/hooks/commit-guard.sh</pre>
 <h3>Key takeaways</h3>
 <ol><li><strong>When a guard can’t tell, it must block.</strong> Allow only when certain: certainly not a commit, or preflight passed. Everything else is blocked, with a reason.</li><li><strong>Test with the exact input.</strong> A shorter test message made the real cause look innocent. The real command exposed it on the first run.</li><li><strong>A fix isn’t done until every copy has it.</strong> Copies drift. Mine had lost the one safe line its original had.</li></ol>
 <h2>What this taught me about guarding an AI agent</h2>

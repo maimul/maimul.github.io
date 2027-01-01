@@ -127,30 +127,7 @@
 <p>any service</p>
 <h2>How three bytes become a sentence</h2>
 <p>Here is the request from specimen S1, trimmed to the parameters. This XML, plus the two DOPs it points to, is all odxtools needs to read <code>BA 12 01</code>:</p>
-<pre>&lt;REQUEST ID=&quot;somersault.RQ.do_forward_flips&quot;&gt;
-  &lt;SHORT-NAME&gt;do_forward_flips&lt;/SHORT-NAME&gt;
-  &lt;PARAMS&gt;
-    &lt;PARAM xsi:type=&quot;CODED-CONST&quot;&gt;
-      &lt;SHORT-NAME&gt;sid&lt;/SHORT-NAME&gt;
-      &lt;BYTE-POSITION&gt;0&lt;/BYTE-POSITION&gt;
-      &lt;CODED-VALUE&gt;186&lt;/CODED-VALUE&gt;
-      &lt;DIAG-CODED-TYPE BASE-DATA-TYPE=&quot;A_UINT32&quot;
-          xsi:type=&quot;STANDARD-LENGTH-TYPE&quot;&gt;
-        &lt;BIT-LENGTH&gt;8&lt;/BIT-LENGTH&gt;
-      &lt;/DIAG-CODED-TYPE&gt;
-    &lt;/PARAM&gt;
-    &lt;PARAM xsi:type=&quot;VALUE&quot;&gt;
-      &lt;SHORT-NAME&gt;forward_soberness_check&lt;/SHORT-NAME&gt;
-      &lt;BYTE-POSITION&gt;1&lt;/BYTE-POSITION&gt;
-      &lt;DOP-REF ID-REF=&quot;somersault.DOP.soberness_check&quot;/&gt;
-    &lt;/PARAM&gt;
-    &lt;PARAM xsi:type=&quot;VALUE&quot;&gt;
-      &lt;SHORT-NAME&gt;num_flips&lt;/SHORT-NAME&gt;
-      &lt;BYTE-POSITION&gt;2&lt;/BYTE-POSITION&gt;
-      &lt;DOP-REF ID-REF=&quot;somersault.DOP.num_flips&quot;/&gt;
-    &lt;/PARAM&gt;
-  &lt;/PARAMS&gt;
-&lt;/REQUEST&gt;</pre>
+<pre>&lt;REQUEST ID=&quot;somersault.RQ.do_forward_flips&quot;&gt;<br>&nbsp;&nbsp;&lt;SHORT-NAME&gt;do_forward_flips&lt;/SHORT-NAME&gt;<br>&nbsp;&nbsp;&lt;PARAMS&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&lt;PARAM xsi:type=&quot;CODED-CONST&quot;&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;SHORT-NAME&gt;sid&lt;/SHORT-NAME&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;BYTE-POSITION&gt;0&lt;/BYTE-POSITION&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;CODED-VALUE&gt;186&lt;/CODED-VALUE&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;DIAG-CODED-TYPE BASE-DATA-TYPE=&quot;A_UINT32&quot;<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;xsi:type=&quot;STANDARD-LENGTH-TYPE&quot;&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;BIT-LENGTH&gt;8&lt;/BIT-LENGTH&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;/DIAG-CODED-TYPE&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&lt;/PARAM&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&lt;PARAM xsi:type=&quot;VALUE&quot;&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;SHORT-NAME&gt;forward_soberness_check&lt;/SHORT-NAME&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;BYTE-POSITION&gt;1&lt;/BYTE-POSITION&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;DOP-REF ID-REF=&quot;somersault.DOP.soberness_check&quot;/&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&lt;/PARAM&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&lt;PARAM xsi:type=&quot;VALUE&quot;&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;SHORT-NAME&gt;num_flips&lt;/SHORT-NAME&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;BYTE-POSITION&gt;2&lt;/BYTE-POSITION&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&lt;DOP-REF ID-REF=&quot;somersault.DOP.num_flips&quot;/&gt;<br>&nbsp;&nbsp;&nbsp;&nbsp;&lt;/PARAM&gt;<br>&nbsp;&nbsp;&lt;/PARAMS&gt;<br>&lt;/REQUEST&gt;</pre>
 <p>To decode, odxtools looks for services whose coded constants match the message; <code>0xBA</code> is 186, so only <code>do_forward_flips</code> fits. It then reads each VALUE parameter at its byte position through its DOP. Both DOPs here are 8 bits unsigned with an IDENTICAL compu method, so <code>0x12</code> is 18 and <code>0x01</code> is 1. Encoding runs the same steps backwards.</p>
 <p>The answer adds one parameter kind and one detail. <code>num_flips_done</code> is a MATCHING-REQUEST-PARAM: it must repeat a byte of the request, which is why you decode an answer against the request that caused it. And <code>sault_time</code>’s DOP, <code>duration</code>, carries a unit, the second.</p>
 <p>On a CAN bus, each of these messages fits in one frame. In my trace, <code>03 BA 12 01 AA AA AA AA</code>, the <code>03</code> is ISO-TP’s header for a single frame with 3 bytes of payload, and the <code>AA</code> bytes are padding to fill the 8-byte frame. Longer messages get a first frame, consecutive frames and flow control from the receiver. can-isotp does that work in Python. snoop only listens, unless you add <code>--active</code> (it also needs <code>--channel</code> and <code>--tx</code>): then it sends the flow-control frames too. I had no CAN adapter to try it.</p>
@@ -213,81 +190,36 @@
 <h3>1. Install it</h3>
 <p>A virtual environment keeps it away from your system Python. The version line proves the command is on your path.</p>
 <p><strong>Terminal:</strong> Make a virtual environment and install odxtools</p>
-<pre>python3 -m venv odx-venv
-source odx-venv/bin/activate
-pip install odxtools
-odxtools --version</pre>
+<pre>python3 -m venv odx-venv<br>source odx-venv/bin/activate<br>pip install odxtools<br>odxtools --version</pre>
 <pre>odxtools 11.9.0</pre>
 <h3>2. Fetch the example</h3>
 <p>The package ships no data, so download the somersault PDX from the repo, as of the 11.9.0 release. It should be 30,359 bytes.</p>
 <p><strong>Terminal:</strong> Download somersault.pdx from GitHub</p>
-<pre>BASE=https://raw.githubusercontent.com/mercedes-benz
-curl -LO $BASE/odxtools/11.9.0/examples/somersault.pdx
-ls -l somersault.pdx</pre>
+<pre>BASE=https://raw.githubusercontent.com/mercedes-benz<br>curl -LO $BASE/odxtools/11.9.0/examples/somersault.pdx<br>ls -l somersault.pdx</pre>
 <h3>3. Draw the map</h3>
 <p>The overview table lists the four layers. Below it, each layer gets a short card. This is the lazy one:</p>
 <p><strong>Terminal:</strong> List the layers in the database</p>
 <pre>odxtools list somersault.pdx</pre>
-<pre>Diagnostic layer: &#x27;somersault_lazy&#x27;
- Variant Type: ECU-VARIANT
-  CAN receive ID for protocol &#x27;somersault_protocol&#x27;: 0x7b
-  CAN send ID for protocol &#x27;somersault_protocol&#x27;: 0x1c8
- Description:   Sloppy variant of the somersault ECU (lazy &lt; assiduous)</pre>
+<pre>Diagnostic layer: &#x27;somersault_lazy&#x27;<br>&nbsp;Variant Type: ECU-VARIANT<br>&nbsp;&nbsp;CAN receive ID for protocol &#x27;somersault_protocol&#x27;: 0x7b<br>&nbsp;&nbsp;CAN send ID for protocol &#x27;somersault_protocol&#x27;: 0x1c8<br>&nbsp;Description:   Sloppy variant of the somersault ECU (lazy &lt; assiduous)</pre>
 <h3>4. Decode three bytes</h3>
 <p>Hand it the bytes and let it find the service.</p>
 <p><strong>Terminal:</strong> Find and decode the service for BA 12 01</p>
 <pre>odxtools decode somersault.pdx -d &#x27;BA 12 01&#x27; -D</pre>
-<pre>Binary data: ba 12 01
-Decoded by service &#x27;do_forward_flips&#x27; (decoding ECUs: somersault_lazy, somersault_assiduous)
-Decoded data:
-  sid=186 (0xba)
-  forward_soberness_check=18 (0x12)
-  num_flips=1 (0x1)</pre>
+<pre>Binary data: ba 12 01<br>Decoded by service &#x27;do_forward_flips&#x27; (decoding ECUs: somersault_lazy, somersault_assiduous)<br>Decoded data:<br>&nbsp;&nbsp;sid=186 (0xba)<br>&nbsp;&nbsp;forward_soberness_check=18 (0x12)<br>&nbsp;&nbsp;num_flips=1 (0x1)</pre>
 <h3>5. Encode and decode in Python</h3>
 <p>Save this as <code>first_decode.py</code> next to the PDX. Calling a service encodes a request; <code>decode_response()</code> reads an answer against it. Keep <code>db</code> in a variable (see the checklist below).</p>
-<pre>import odxtools
-
-db = odxtools.load_pdx_file(&quot;somersault.pdx&quot;)
-ecu = db.ecus.somersault_lazy
-
-req = ecu.services.do_forward_flips(
-    forward_soberness_check=0x12, num_flips=1)
-print(req.hex(&quot; &quot;))
-
-answer = bytes.fromhex(&quot;FA 01 FF&quot;)
-for msg in ecu.decode_response(answer, req):
-    print(msg.coding_object.short_name, msg.param_dict)</pre>
+<pre>import odxtools<br>&nbsp;<br>db = odxtools.load_pdx_file(&quot;somersault.pdx&quot;)<br>ecu = db.ecus.somersault_lazy<br>&nbsp;<br>req = ecu.services.do_forward_flips(<br>&nbsp;&nbsp;&nbsp;&nbsp;forward_soberness_check=0x12, num_flips=1)<br>print(req.hex(&quot; &quot;))<br>&nbsp;<br>answer = bytes.fromhex(&quot;FA 01 FF&quot;)<br>for msg in ecu.decode_response(answer, req):<br>&nbsp;&nbsp;&nbsp;&nbsp;print(msg.coding_object.short_name, msg.param_dict)</pre>
 <p><strong>Terminal, same folder:</strong> Run it</p>
 <pre>python first_decode.py</pre>
-<pre>ba 12 01
-grudging_forward {&#x27;sid&#x27;: 250, &#x27;num_flips_done&#x27;: 1, &#x27;sault_time&#x27;: 255}</pre>
+<pre>ba 12 01<br>grudging_forward {&#x27;sid&#x27;: 250, &#x27;num_flips_done&#x27;: 1, &#x27;sault_time&#x27;: 255}</pre>
 <h3>6. Snoop a trace without a car</h3>
 <p>Write three CAN frames in candump’s format and pipe them in. With no <code>--channel</code>, snoop reads standard input. On Linux with a real adapter, <code>-c can0</code> listens live instead (not tried: I had no adapter).</p>
 <p><strong>Terminal, same folder:</strong> Write a three-frame trace and decode it</p>
-<pre>cat &gt; trace.txt &lt;&lt;&#x27;EOF&#x27;
-  can0  07B   [8]  03 BA 12 01 AA AA AA AA
-  can0  1C8   [8]  03 7F BA 78 AA AA AA AA
-  can0  1C8   [8]  03 FA 01 FF AA AA AA AA
-EOF
-odxtools snoop -v somersault_lazy somersault.pdx &lt; trace.txt</pre>
-<pre>request do_forward_flips:
-  forward_soberness_check = 18
-  num_flips = 1
- ... (response pending)
- positive response grudging_forward:
-      sault_time = 255</pre>
+<pre>cat &gt; trace.txt &lt;&lt;&#x27;EOF&#x27;<br>&nbsp;&nbsp;can0  07B   [8]  03 BA 12 01 AA AA AA AA<br>&nbsp;&nbsp;can0  1C8   [8]  03 7F BA 78 AA AA AA AA<br>&nbsp;&nbsp;can0  1C8   [8]  03 FA 01 FF AA AA AA AA<br>EOF<br>odxtools snoop -v somersault_lazy somersault.pdx &lt; trace.txt</pre>
+<pre>request do_forward_flips:<br>&nbsp;&nbsp;forward_soberness_check = 18<br>&nbsp;&nbsp;num_flips = 1<br>&nbsp;... (response pending)<br>&nbsp;positive response grudging_forward:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sault_time = 255</pre>
 <h3>7. Write it back and reload</h3>
 <p>Save this as <code>round_trip.py</code>. If the copy loads and encodes the same bytes, the writer kept what matters.</p>
-<pre>import odxtools
-
-db = odxtools.load_pdx_file(&quot;somersault.pdx&quot;)
-odxtools.write_pdx_file(&quot;copy.pdx&quot;, db)
-
-copy = odxtools.load_pdx_file(&quot;copy.pdx&quot;)
-ecu = copy.ecus.somersault_lazy
-req = ecu.services.do_forward_flips(
-    forward_soberness_check=0x12, num_flips=1)
-print(len(ecu.services), &quot;services, request&quot;, req.hex(&quot; &quot;))</pre>
+<pre>import odxtools<br>&nbsp;<br>db = odxtools.load_pdx_file(&quot;somersault.pdx&quot;)<br>odxtools.write_pdx_file(&quot;copy.pdx&quot;, db)<br>&nbsp;<br>copy = odxtools.load_pdx_file(&quot;copy.pdx&quot;)<br>ecu = copy.ecus.somersault_lazy<br>req = ecu.services.do_forward_flips(<br>&nbsp;&nbsp;&nbsp;&nbsp;forward_soberness_check=0x12, num_flips=1)<br>print(len(ecu.services), &quot;services, request&quot;, req.hex(&quot; &quot;))</pre>
 <p><strong>Terminal, same folder:</strong> Run it</p>
 <pre>python round_trip.py</pre>
 <pre>6 services, request ba 12 01</pre>

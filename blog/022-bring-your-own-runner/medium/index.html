@@ -90,205 +90,43 @@
 <p>Rootless Docker needs unprivileged user namespaces, the Linux feature that lets an ordinary user be root inside a container without being root on the host. The first three lines show whether you have them: the kernel, its user-namespace limit, and the AppArmor setting (AppArmor is a Linux security module) that can restrict them. The rest show the room you’ll share. A <code>max_user_namespaces</code> of 0 means no user namespaces, and rootless Docker won’t start until you raise it. Ubuntu 24.04 and later restrict them by default through that AppArmor setting. <a href="https://docs.docker.com/engine/security/rootless/troubleshoot/">Docker’s rootless troubleshooting page</a> gives the fix for each. An <code>n/a</code> on the AppArmor line means your kernel has no such setting. These are Linux commands: on a Mac, Docker Desktop runs the containers in its own Linux virtual machine, and its <a href="https://docs.docker.com/desktop/settings-and-maintenance/settings/">VM resources settings</a> set the CPUs and memory they share.</p>
 <p>Read the memory line twice. My board has 12 cores and 15.6 GB with no swap, and 9.6 GB was already in use by the app, its monitoring and a desktop session. The 6 GB left decided every cap in step 4.</p>
 <p><strong>the box, over SSH:</strong> Kernel, user namespaces, cores, memory, disk</p>
-<pre>uname -r
-cat /proc/sys/user/max_user_namespaces
-cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2&gt;/dev/null || echo n/a
-nproc
-free -m
-df -h /</pre>
+<pre>uname -r<br>cat /proc/sys/user/max_user_namespaces<br>cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2&gt;/dev/null || echo n/a<br>nproc<br>free -m<br>df -h /</pre>
 <h3>2. Build the inside man</h3>
 <p>Start from GitHub’s own runner image, pinned. It has the runner and the Docker CLI, but not all of GitHub’s hosted Ubuntu. My CI also needed <code>gh</code>, the Postgres client, <code>build-essential</code> (to compile Python packages that have no arm64 wheel, pip’s ready-built package), <code>zstd</code> (for <code>actions/cache</code>), <code>procps</code> (<code>pgrep</code>) and <code>shellcheck</code> (a checker for shell scripts).</p>
 <p>The Chromium block is the Run 1 fix: Playwright’s arm64 build, linked at a fixed path (<code>chromium-ci</code> is my name for it), so Puppeteer never downloads its own. CI never needs root: <code>setup-python</code> and <code>setup-node</code> install into the runner’s own tool cache. The base image still gives its Linux user <code>runner</code> passwordless sudo; the compose file’s <code>no-new-privileges</code> (step 4), Docker’s security option that stops any process in the container from gaining privileges, is what refuses it.</p>
 <h3>Dockerfile</h3>
-<pre>FROM ghcr.io/actions/actions-runner:2.338.2
-
-USER root
-# gh comes from GitHub&#x27;s own apt repository.
-RUN set -eux; \
-    install -d -m 0755 /etc/apt/keyrings; \
-    curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-      -o /etc/apt/keyrings/githubcli-archive-keyring.gpg; \
-    chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg; \
-    echo &quot;deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main&quot; \
-      &gt; /etc/apt/sources.list.d/github-cli.list; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends \
-      gh postgresql-client build-essential zstd procps shellcheck; \
-    rm -rf /var/lib/apt/lists/*
-
-# Puppeteer found no arm64 browser (its cache came from x64):
-# use Playwright&#x27;s Chromium, at a fixed path.
-ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
-RUN set -eux; \
-    PATH=&quot;/home/runner/externals/node24/bin:$PATH&quot; \
-      npx -y playwright@1.65.1 install --with-deps --no-shell chromium; \
-    chrome=&quot;$(find /opt/ms-playwright -type f -name chrome -path &#x27;*/chromium-*&#x27; | head -1)&quot;; \
-    test -x &quot;$chrome&quot;; \
-    ln -s &quot;$chrome&quot; /usr/local/bin/chromium-ci; \
-    rm -rf /var/lib/apt/lists/* /root/.npm
-ENV PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/chromium-ci \
-    PUPPETEER_SKIP_DOWNLOAD=true
-
-# The base image gives runner passwordless sudo;
-# no-new-privileges in compose.yml refuses it.
-RUN install -d -o runner -g runner /home/runner/state
-
-COPY --chown=runner:runner --chmod=0755 entrypoint.sh \
-     /home/runner/entrypoint.sh
-USER runner
-WORKDIR /home/runner
-ENTRYPOINT [&quot;/home/runner/entrypoint.sh&quot;]</pre>
+<pre>FROM ghcr.io/actions/actions-runner:2.338.2<br>&nbsp;<br>USER root<br># gh comes from GitHub&#x27;s own apt repository.<br>RUN set -eux; \<br>&nbsp;&nbsp;&nbsp;&nbsp;install -d -m 0755 /etc/apt/keyrings; \<br>&nbsp;&nbsp;&nbsp;&nbsp;curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;-o /etc/apt/keyrings/githubcli-archive-keyring.gpg; \<br>&nbsp;&nbsp;&nbsp;&nbsp;chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg; \<br>&nbsp;&nbsp;&nbsp;&nbsp;echo &quot;deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main&quot; \<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&gt; /etc/apt/sources.list.d/github-cli.list; \<br>&nbsp;&nbsp;&nbsp;&nbsp;apt-get update; \<br>&nbsp;&nbsp;&nbsp;&nbsp;apt-get install -y --no-install-recommends \<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;gh postgresql-client build-essential zstd procps shellcheck; \<br>&nbsp;&nbsp;&nbsp;&nbsp;rm -rf /var/lib/apt/lists/*<br>&nbsp;<br># Puppeteer found no arm64 browser (its cache came from x64):<br># use Playwright&#x27;s Chromium, at a fixed path.<br>ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright<br>RUN set -eux; \<br>&nbsp;&nbsp;&nbsp;&nbsp;PATH=&quot;/home/runner/externals/node24/bin:$PATH&quot; \<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;npx -y playwright@1.65.1 install --with-deps --no-shell chromium; \<br>&nbsp;&nbsp;&nbsp;&nbsp;chrome=&quot;$(find /opt/ms-playwright -type f -name chrome -path &#x27;*/chromium-*&#x27; | head -1)&quot;; \<br>&nbsp;&nbsp;&nbsp;&nbsp;test -x &quot;$chrome&quot;; \<br>&nbsp;&nbsp;&nbsp;&nbsp;ln -s &quot;$chrome&quot; /usr/local/bin/chromium-ci; \<br>&nbsp;&nbsp;&nbsp;&nbsp;rm -rf /var/lib/apt/lists/* /root/.npm<br>ENV PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/chromium-ci \<br>&nbsp;&nbsp;&nbsp;&nbsp;PUPPETEER_SKIP_DOWNLOAD=true<br>&nbsp;<br># The base image gives runner passwordless sudo;<br># no-new-privileges in compose.yml refuses it.<br>RUN install -d -o runner -g runner /home/runner/state<br>&nbsp;<br>COPY --chown=runner:runner --chmod=0755 entrypoint.sh \<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/home/runner/entrypoint.sh<br>USER runner<br>WORKDIR /home/runner<br>ENTRYPOINT [&quot;/home/runner/entrypoint.sh&quot;]</pre>
 <h3>3. Give the jobs their own Docker</h3>
 <p>Jobs never touch the host’s Docker. Their daemon runs as the image’s unprivileged user, named <code>rootless</code>, so every container a job starts lives in that user’s namespace, never as root on the host. Docker’s image page calls running the container <code>privileged</code> the simplest way to set that up. Rootless needs less than <code>privileged</code> grants, but how to grant only that varies by host. <code>daemon.json</code> caps the build cache at 8 GB and rotates logs.</p>
 <h3>Dockerfile.dind</h3>
-<pre>FROM docker:29.10.1-dind-rootless
-COPY --chown=rootless:rootless daemon.json \
-     /home/rootless/.config/docker/daemon.json</pre>
+<pre>FROM docker:29.10.1-dind-rootless<br>COPY --chown=rootless:rootless daemon.json \<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/home/rootless/.config/docker/daemon.json</pre>
 <h3>daemon.json</h3>
-<pre>{
-  &quot;builder&quot;: {
-    &quot;gc&quot;: {
-      &quot;enabled&quot;: true,
-      &quot;defaultKeepStorage&quot;: &quot;8GB&quot;
-    }
-  },
-  &quot;log-driver&quot;: &quot;json-file&quot;,
-  &quot;log-opts&quot;: {
-    &quot;max-size&quot;: &quot;10m&quot;,
-    &quot;max-file&quot;: &quot;2&quot;
-  }
-}</pre>
+<pre>{<br>&nbsp;&nbsp;&quot;builder&quot;: {<br>&nbsp;&nbsp;&nbsp;&nbsp;&quot;gc&quot;: {<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&quot;enabled&quot;: true,<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&quot;defaultKeepStorage&quot;: &quot;8GB&quot;<br>&nbsp;&nbsp;&nbsp;&nbsp;}<br>&nbsp;&nbsp;},<br>&nbsp;&nbsp;&quot;log-driver&quot;: &quot;json-file&quot;,<br>&nbsp;&nbsp;&quot;log-opts&quot;: {<br>&nbsp;&nbsp;&nbsp;&nbsp;&quot;max-size&quot;: &quot;10m&quot;,<br>&nbsp;&nbsp;&nbsp;&nbsp;&quot;max-file&quot;: &quot;2&quot;<br>&nbsp;&nbsp;}<br>}</pre>
 <h3>4. Write the compose file, caps first</h3>
 <p>The YAML anchor <code>&amp;low-priority</code>, pulled into each service with <code>&lt;&lt;: *low-priority</code>, gives every service a restart policy, a quarter of the default CPU weight and <code>no-new-privileges</code>; only <code>dind</code> drops the last, with <code>security_opt: []</code>. The runner drops every Linux capability and gets no host folders and no Docker socket. Its only Docker is <code>dind</code>, over <code>localhost</code>. <code>ORG</code>, <code>REG_TOKEN</code>, <code>RUNNER_LABELS</code> and <code>CACHE_LIMIT_MB</code> are my entrypoint’s own settings; <code>DOCKER_HOST</code> and <code>DOCKER_TLS_CERTDIR</code> are Docker’s. Size the <code>cpus</code> and <code>mem_limit</code> lines from what step 1 showed you, not from mine: The caps, below, shows how I got them.</p>
 <p><code>DOCKER_TLS_CERTDIR: &quot;&quot;</code> serves <code>dind</code>’s API on plain TCP port 2375, with no authentication. It is published on no host port, so nothing on the LAN can reach it. The janitor prunes every 21,600 seconds: six hours.</p>
 <h3>compose.yml</h3>
-<pre>name: ci-runner
-
-x-caps: &amp;low-priority
-  restart: unless-stopped
-  cpu_shares: 256        # a quarter of the default 1024
-  security_opt:
-    - no-new-privileges:true
-
-services:
-  dind:
-    &lt;&lt;: *low-priority
-    build:
-      context: .
-      dockerfile: Dockerfile.dind
-    privileged: true     # rootless dind needs it
-    security_opt: []
-    environment:
-      DOCKER_TLS_CERTDIR: &quot;&quot;
-    volumes:
-      - dind-data:/home/rootless/.local/share/docker
-    cpus: 3
-    mem_limit: 1536m
-    pids_limit: 8192
-
-  runner:
-    &lt;&lt;: *low-priority
-    build: .
-    depends_on: [dind]
-    network_mode: &quot;service:dind&quot;   # the trick
-    environment:
-      ORG: your-org
-      RUNNER_NAME: ${RUNNER_NAME:-mac-ci}
-      RUNNER_LABELS: ci
-      DOCKER_HOST: tcp://localhost:2375
-      CACHE_LIMIT_MB: &quot;4096&quot;
-      REG_TOKEN: ${REG_TOKEN:-}      # first start only
-    volumes:
-      - state:/home/runner/state
-    cap_drop: [ALL]
-    cpus: 4
-    mem_limit: 2560m
-    pids_limit: 4096
-
-  janitor:
-    &lt;&lt;: *low-priority
-    image: docker:29.10.1-cli
-    depends_on: [dind]
-    network_mode: &quot;service:dind&quot;
-    environment:
-      DOCKER_HOST: tcp://localhost:2375
-    entrypoint: [&quot;/bin/sh&quot;, &quot;-c&quot;]
-    command:
-      - |
-        while true; do
-          sleep 21600
-          docker system prune -af --filter until=24h || true
-          docker volume prune -af || true
-          docker builder prune -af --filter until=72h || true
-        done
-    cap_drop: [ALL]
-    cpus: 0.25
-    mem_limit: 128m
-
-volumes:
-  state:
-  dind-data:</pre>
+<pre>name: ci-runner<br>&nbsp;<br>x-caps: &amp;low-priority<br>&nbsp;&nbsp;restart: unless-stopped<br>&nbsp;&nbsp;cpu_shares: 256        # a quarter of the default 1024<br>&nbsp;&nbsp;security_opt:<br>&nbsp;&nbsp;&nbsp;&nbsp;- no-new-privileges:true<br>&nbsp;<br>services:<br>&nbsp;&nbsp;dind:<br>&nbsp;&nbsp;&nbsp;&nbsp;&lt;&lt;: *low-priority<br>&nbsp;&nbsp;&nbsp;&nbsp;build:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;context: .<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;dockerfile: Dockerfile.dind<br>&nbsp;&nbsp;&nbsp;&nbsp;privileged: true     # rootless dind needs it<br>&nbsp;&nbsp;&nbsp;&nbsp;security_opt: []<br>&nbsp;&nbsp;&nbsp;&nbsp;environment:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;DOCKER_TLS_CERTDIR: &quot;&quot;<br>&nbsp;&nbsp;&nbsp;&nbsp;volumes:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;- dind-data:/home/rootless/.local/share/docker<br>&nbsp;&nbsp;&nbsp;&nbsp;cpus: 3<br>&nbsp;&nbsp;&nbsp;&nbsp;mem_limit: 1536m<br>&nbsp;&nbsp;&nbsp;&nbsp;pids_limit: 8192<br>&nbsp;<br>&nbsp;&nbsp;runner:<br>&nbsp;&nbsp;&nbsp;&nbsp;&lt;&lt;: *low-priority<br>&nbsp;&nbsp;&nbsp;&nbsp;build: .<br>&nbsp;&nbsp;&nbsp;&nbsp;depends_on: [dind]<br>&nbsp;&nbsp;&nbsp;&nbsp;network_mode: &quot;service:dind&quot;   # the trick<br>&nbsp;&nbsp;&nbsp;&nbsp;environment:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;ORG: your-org<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;RUNNER_NAME: ${RUNNER_NAME:-mac-ci}<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;RUNNER_LABELS: ci<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;DOCKER_HOST: tcp://localhost:2375<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;CACHE_LIMIT_MB: &quot;4096&quot;<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;REG_TOKEN: ${REG_TOKEN:-}      # first start only<br>&nbsp;&nbsp;&nbsp;&nbsp;volumes:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;- state:/home/runner/state<br>&nbsp;&nbsp;&nbsp;&nbsp;cap_drop: [ALL]<br>&nbsp;&nbsp;&nbsp;&nbsp;cpus: 4<br>&nbsp;&nbsp;&nbsp;&nbsp;mem_limit: 2560m<br>&nbsp;&nbsp;&nbsp;&nbsp;pids_limit: 4096<br>&nbsp;<br>&nbsp;&nbsp;janitor:<br>&nbsp;&nbsp;&nbsp;&nbsp;&lt;&lt;: *low-priority<br>&nbsp;&nbsp;&nbsp;&nbsp;image: docker:29.10.1-cli<br>&nbsp;&nbsp;&nbsp;&nbsp;depends_on: [dind]<br>&nbsp;&nbsp;&nbsp;&nbsp;network_mode: &quot;service:dind&quot;<br>&nbsp;&nbsp;&nbsp;&nbsp;environment:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;DOCKER_HOST: tcp://localhost:2375<br>&nbsp;&nbsp;&nbsp;&nbsp;entrypoint: [&quot;/bin/sh&quot;, &quot;-c&quot;]<br>&nbsp;&nbsp;&nbsp;&nbsp;command:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;- |<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;while true; do<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;sleep 21600<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;docker system prune -af --filter until=24h || true<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;docker volume prune -af || true<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;docker builder prune -af --filter until=72h || true<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;done<br>&nbsp;&nbsp;&nbsp;&nbsp;cap_drop: [ALL]<br>&nbsp;&nbsp;&nbsp;&nbsp;cpus: 0.25<br>&nbsp;&nbsp;&nbsp;&nbsp;mem_limit: 128m<br>&nbsp;<br>volumes:<br>&nbsp;&nbsp;state:<br>&nbsp;&nbsp;dind-data:</pre>
 <h3>5. Register once, with a short-lived token</h3>
 <p>Registration tokens expire after an hour, so never store one. The entrypoint registers on the first start and keeps the three registration files in the <code>state</code> volume, so restarts and rebuilds need no new token. Once an hour, with no job running, it empties the pip and npm caches if they pass 4 GB.</p>
 <p>These commands register an organisation runner, which can take jobs from many repositories in the organisation, and minting its token needs <code>gh</code> with the <code>admin:org</code> scope. For a repository under a personal account, add a repository runner instead: set <code>ORG</code> to <code>OWNER/REPO</code>, so the entrypoint’s <code>--url</code> points at the repository, and use <code>repos/OWNER/REPO/actions/runners</code> in place of <code>orgs/your-org/actions/runners</code> in every token call on this page, with gh’s <code>repo</code> scope. GitHub’s <a href="https://docs.github.com/en/actions/how-tos/manage-runners/self-hosted-runners/add-runners">guide to adding runners</a> covers the rest. On the board, the token goes over SSH on standard input, never on the SSH command line.</p>
 <h3>entrypoint.sh</h3>
-<pre>#!/usr/bin/env bash
-set -euo pipefail
-STATE=/home/runner/state
-FILES=(.runner .credentials .credentials_rsaparams)
-cd /home/runner
-
-if [ -f &quot;$STATE/.runner&quot; ]; then
-  for f in &quot;${FILES[@]}&quot;; do cp &quot;$STATE/$f&quot; .; done
-else
-  : &quot;${REG_TOKEN:?first start needs REG_TOKEN}&quot;
-  ./config.sh --unattended --replace \
-    --url &quot;https://github.com/${ORG}&quot; \
-    --token &quot;$REG_TOKEN&quot; \
-    --name &quot;$RUNNER_NAME&quot; \
-    --labels &quot;${RUNNER_LABELS:-ci}&quot;
-  for f in &quot;${FILES[@]}&quot;; do cp &quot;$f&quot; &quot;$STATE/&quot;; done
-fi
-
-limit_kb=$(( ${CACHE_LIMIT_MB:-4096} * 1024 ))
-(
-  set +e  # a missing cache folder must not end the loop
-  while sleep 3600; do
-    pgrep -f Runner.Worker &gt;/dev/null &amp;&amp; continue
-    used=$(du -sk /home/runner/.cache /home/runner/.npm 2&gt;/dev/null \
-      | awk &#x27;{s+=$1} END {print s+0}&#x27;)
-    if [ &quot;$used&quot; -gt &quot;$limit_kb&quot; ]; then
-      rm -rf /home/runner/.cache/pip /home/runner/.npm/_cacache
-    fi
-  done
-) &amp;
-
-exec ./run.sh</pre>
+<pre>#!/usr/bin/env bash<br>set -euo pipefail<br>STATE=/home/runner/state<br>FILES=(.runner .credentials .credentials_rsaparams)<br>cd /home/runner<br>&nbsp;<br>if [ -f &quot;$STATE/.runner&quot; ]; then<br>&nbsp;&nbsp;for f in &quot;${FILES[@]}&quot;; do cp &quot;$STATE/$f&quot; .; done<br>else<br>&nbsp;&nbsp;: &quot;${REG_TOKEN:?first start needs REG_TOKEN}&quot;<br>&nbsp;&nbsp;./config.sh --unattended --replace \<br>&nbsp;&nbsp;&nbsp;&nbsp;--url &quot;https://github.com/${ORG}&quot; \<br>&nbsp;&nbsp;&nbsp;&nbsp;--token &quot;$REG_TOKEN&quot; \<br>&nbsp;&nbsp;&nbsp;&nbsp;--name &quot;$RUNNER_NAME&quot; \<br>&nbsp;&nbsp;&nbsp;&nbsp;--labels &quot;${RUNNER_LABELS:-ci}&quot;<br>&nbsp;&nbsp;for f in &quot;${FILES[@]}&quot;; do cp &quot;$f&quot; &quot;$STATE/&quot;; done<br>fi<br>&nbsp;<br>limit_kb=$(( ${CACHE_LIMIT_MB:-4096} * 1024 ))<br>(<br>&nbsp;&nbsp;set +e  # a missing cache folder must not end the loop<br>&nbsp;&nbsp;while sleep 3600; do<br>&nbsp;&nbsp;&nbsp;&nbsp;pgrep -f Runner.Worker &gt;/dev/null &amp;&amp; continue<br>&nbsp;&nbsp;&nbsp;&nbsp;used=$(du -sk /home/runner/.cache /home/runner/.npm 2&gt;/dev/null \<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;| awk &#x27;{s+=$1} END {print s+0}&#x27;)<br>&nbsp;&nbsp;&nbsp;&nbsp;if [ &quot;$used&quot; -gt &quot;$limit_kb&quot; ]; then<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rm -rf /home/runner/.cache/pip /home/runner/.npm/_cacache<br>&nbsp;&nbsp;&nbsp;&nbsp;fi<br>&nbsp;&nbsp;done<br>) &amp;<br>&nbsp;<br>exec ./run.sh</pre>
 <p><strong>Mac, in the folder:</strong> Start the backup runner on the Mac</p>
-<pre>export RUNNER_NAME=mac-ci
-REG_TOKEN=&quot;$(gh api -X POST orgs/your-org/actions/runners/registration-token --jq .token)&quot;
-export REG_TOKEN
-docker compose up -d --build</pre>
+<pre>export RUNNER_NAME=mac-ci<br>REG_TOKEN=&quot;$(gh api -X POST orgs/your-org/actions/runners/registration-token --jq .token)&quot;<br>export REG_TOKEN<br>docker compose up -d --build</pre>
 <p><strong>Mac, in the folder:</strong> Copy the five files to the board</p>
-<pre>ssh pi-server &quot;mkdir -p /opt/ci-runner&quot;
-scp Dockerfile Dockerfile.dind daemon.json entrypoint.sh compose.yml pi-server:/opt/ci-runner/</pre>
+<pre>ssh pi-server &quot;mkdir -p /opt/ci-runner&quot;<br>scp Dockerfile Dockerfile.dind daemon.json entrypoint.sh compose.yml pi-server:/opt/ci-runner/</pre>
 <p><strong>Mac, in the folder:</strong> Start the board’s runner, token over stdin</p>
-<pre>gh api -X POST orgs/your-org/actions/runners/registration-token --jq .token |
-  ssh pi-server &quot;cd /opt/ci-runner &amp;&amp; read -r REG_TOKEN &amp;&amp; export REG_TOKEN RUNNER_NAME=pi-ci &amp;&amp; docker compose up -d --build&quot;</pre>
+<pre>gh api -X POST orgs/your-org/actions/runners/registration-token --jq .token |<br>&nbsp;&nbsp;ssh pi-server &quot;cd /opt/ci-runner &amp;&amp; read -r REG_TOKEN &amp;&amp; export REG_TOKEN RUNNER_NAME=pi-ci &amp;&amp; docker compose up -d --build&quot;</pre>
 <h3>6. Flip the switch</h3>
 <p>One line per job. <code>vars</code>, GitHub Actions’ context for configuration variables, holds yours, and <code>CI_RUNNER</code> is my own name for this one. When it is set, <code>fromJSON</code>, an Actions expression function, turns its text into the label list <code>runs-on</code> wants; when it isn’t, <code>||</code> falls back to the hosted machine. The fallback must be JSON too, hence the nested quotes. One job builds an arm64 image and falls back to <code>ubuntu-24.04-arm</code>, so it gets its own variable, <code>CI_RUNNER_ARM</code>, read the same way.</p>
 <p>Use repository variables: on my plan a private repository couldn’t read organisation ones, and GitHub’s docs say so for GitHub Free.</p>
 <h3>.github/workflows/ci.yml, in every job</h3>
-<pre>jobs:
-  test:
-    runs-on: ${{ fromJSON(vars.CI_RUNNER || &#x27;&quot;ubuntu-24.04&quot;&#x27;) }}</pre>
+<pre>jobs:<br>&nbsp;&nbsp;test:<br>&nbsp;&nbsp;&nbsp;&nbsp;runs-on: ${{ fromJSON(vars.CI_RUNNER || &#x27;&quot;ubuntu-24.04&quot;&#x27;) }}</pre>
 <p><strong>anywhere with gh, in the repo:</strong> Send the jobs home</p>
-<pre>gh variable set CI_RUNNER --body &#x27;[&quot;self-hosted&quot;,&quot;ci&quot;]&#x27;
-# the arm64 image job too, if you have one:
-gh variable set CI_RUNNER_ARM --body &#x27;[&quot;self-hosted&quot;,&quot;ci&quot;]&#x27;</pre>
+<pre>gh variable set CI_RUNNER --body &#x27;[&quot;self-hosted&quot;,&quot;ci&quot;]&#x27;<br># the arm64 image job too, if you have one:<br>gh variable set CI_RUNNER_ARM --body &#x27;[&quot;self-hosted&quot;,&quot;ci&quot;]&#x27;</pre>
 <p><strong>anywhere with gh, in the repo:</strong> Send them back to GitHub’s machines</p>
-<pre>gh variable delete CI_RUNNER
-gh variable delete CI_RUNNER_ARM   # if you set it</pre>
+<pre>gh variable delete CI_RUNNER<br>gh variable delete CI_RUNNER_ARM   # if you set it</pre>
 <h3>7. Check where the jobs really ran</h3>
 <p>All three containers should be up, and any job page should name <code>pi-ci</code> or <code>mac-ci</code>. To see where a run was sent, check its labels: <code>[&quot;self-hosted&quot;,&quot;ci&quot;]</code> means the switch took, and <code>[&quot;ubuntu-24.04&quot;]</code> means the run used an older workflow or found no variable: check <code>gh variable list</code>, then close and reopen the PR.</p>
 <p>Then check the runner is Linux on arm64, and watch disk inside <code>dind</code> and free memory on the host. The janitor carries a Docker client already pointed at <code>dind</code>, so ask through it.</p>
@@ -299,17 +137,12 @@ gh variable delete CI_RUNNER_ARM   # if you set it</pre>
 <p><strong>the box, in the folder:</strong> A Linux arm64 runner prints Linux aarch64</p>
 <pre>docker compose exec runner uname -sm</pre>
 <p><strong>the box, in the folder:</strong> Disk used inside dind, then the host’s memory</p>
-<pre>docker compose exec janitor docker system df
-free -m</pre>
+<pre>docker compose exec janitor docker system df<br>free -m</pre>
 <h3>8. Keep the getaway ready</h3>
 <p>Every heist needs a way out. Delete the variable first (and <code>CI_RUNNER_ARM</code>, if you set it), or CI waits for a runner that isn’t coming; after 24 hours in the queue, a job fails. Then remove the runner and the containers.</p>
 <p>I kept the way back manual on purpose: an automatic fallback to GitHub’s machines would spend exactly the minutes this saves.</p>
 <p><strong>the runner’s machine, in the folder, with gh:</strong> Back to GitHub, then retire the runner</p>
-<pre>gh variable delete CI_RUNNER --repo OWNER/REPO
-gh variable delete CI_RUNNER_ARM --repo OWNER/REPO   # if set
-docker compose exec runner ./config.sh remove \
-  --token &quot;$(gh api -X POST orgs/your-org/actions/runners/remove-token --jq .token)&quot;
-docker compose down -v</pre>
+<pre>gh variable delete CI_RUNNER --repo OWNER/REPO<br>gh variable delete CI_RUNNER_ARM --repo OWNER/REPO   # if set<br>docker compose exec runner ./config.sh remove \<br>&nbsp;&nbsp;--token &quot;$(gh api -X POST orgs/your-org/actions/runners/remove-token --jq .token)&quot;<br>docker compose down -v</pre>
 <h2>A ceiling for the board, so CI can’t eat the app’s lunch</h2>
 <p>The board also runs a small k3s (lightweight Kubernetes) cluster with an app I work on, so the caps are the point. <code>cpus</code> is a hard ceiling: 4 cores for the runner, 3 for <code>dind</code>, 0.25 of a core for the janitor. CI can never use more than 7.25 of the 12. <code>cpu_shares: 256</code> is a quarter of Docker’s default weight of 1024, and Docker’s docs say weights only count when the CPU is contended, so the ceiling is the real guarantee.</p>
 <p>Memory is the tight one, because there is no swap. The runner gets 2.5 GB, <code>dind</code> (the test database and image builds) 1.5 GB, the janitor 128 MB, leaving about 2 GB spare at CI’s peak. These are the caps the files on this page set; later that day I cut them to 1.75 GB and 1.25 GB from a measured peak (see the Correction). <code>pids_limit</code> caps how many processes the runner and <code>dind</code> can start.</p>
@@ -332,19 +165,13 @@ docker compose down -v</pre>
 <pre>docker compose ps --format &#x27;{{.Name}} {{.Status}}&#x27;</pre>
 <h3>3. An old PR still asks for GitHub’s machine</h3>
 <p>Its merge commit predates the <code>runs-on</code> change. Close and reopen it, or merge the base branch in. Right after merging the change, a reopen can still get a stale merge commit: its first parent (the first hash <code>git log</code> prints) should match the base branch’s latest commit.</p>
-<pre>gh api repos/OWNER/REPO/actions/runs/RUN_ID/jobs --jq &#x27;.jobs[].labels&#x27;
-git fetch origin main
-git fetch origin pull/N/merge
-git log -1 --format=%P FETCH_HEAD
-git rev-parse origin/main</pre>
+<pre>gh api repos/OWNER/REPO/actions/runs/RUN_ID/jobs --jq &#x27;.jobs[].labels&#x27;<br>git fetch origin main<br>git fetch origin pull/N/merge<br>git log -1 --format=%P FETCH_HEAD<br>git rev-parse origin/main</pre>
 <h3>4. Tests can’t reach localhost:5432</h3>
 <p>The runner must share the daemon’s network namespace and point its Docker there.</p>
-<pre>network_mode: &quot;service:dind&quot;
-DOCKER_HOST: tcp://localhost:2375</pre>
+<pre>network_mode: &quot;service:dind&quot;<br>DOCKER_HOST: tcp://localhost:2375</pre>
 <h3>5. Puppeteer finds no browser on arm64</h3>
 <p>Check the cache key first: a key without <code>${{ runner.arch }}</code> hands an arm64 runner the x64 browser. Then bake Playwright’s Chromium into the runner image (Method, step 2) and point Puppeteer at it.</p>
-<pre>PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/chromium-ci
-PUPPETEER_SKIP_DOWNLOAD=true</pre>
+<pre>PUPPETEER_EXECUTABLE_PATH=/usr/local/bin/chromium-ci<br>PUPPETEER_SKIP_DOWNLOAD=true</pre>
 <h3>6. npm error code ETIMEDOUT</h3>
 <p>Probably your home line, not your code. Re-run only the failed job.</p>
 <pre>gh run rerun RUN_ID --failed</pre>

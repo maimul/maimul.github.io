@@ -75,28 +75,8 @@
 <p>An import inside a function is different. Loading the file only defines the function; nothing in its body runs. Python looks for <code>aiofiles</code> the first time a request reaches that line. When the package isn’t there, it raises <code>ModuleNotFoundError</code>, and FastAPI turns the unhandled exception into a 500.</p>
 <h3>The experiment that settles it</h3>
 <p>Two files and two commands, on Python 3.12. Don’t install anything; that’s the point.</p>
-<pre># app/routes.py
-import json  # runs when the module loads
-
-
-def upload_photo(data: bytes) -&gt; str:
-    import aiofiles  # runs only when this line is reached
-    return &quot;saved&quot;
-
-# app/main.py
-from app import routes  # what your server does at startup
-
-print(&quot;app booted&quot;)</pre>
-<pre>$ python3.12 -c &quot;import app.main&quot;
-app booted
-
-$ python3.12 -c &#x27;from app import routes; routes.upload_photo(b&quot;x&quot;)&#x27;
-Traceback (most recent call last):
-  File &quot;&lt;string&gt;&quot;, line 1, in &lt;module&gt;
-  File &quot;/path/to/app/routes.py&quot;, line 6, in upload_photo
-    import aiofiles  # runs only when this line is reached
-    ^^^^^^^^^^^^^^^
-ModuleNotFoundError: No module named &#x27;aiofiles&#x27;</pre>
+<pre># app/routes.py<br>import json  # runs when the module loads<br>&nbsp;<br>&nbsp;<br>def upload_photo(data: bytes) -&gt; str:<br>&nbsp;&nbsp;&nbsp;&nbsp;import aiofiles  # runs only when this line is reached<br>&nbsp;&nbsp;&nbsp;&nbsp;return &quot;saved&quot;<br>&nbsp;<br># app/main.py<br>from app import routes  # what your server does at startup<br>&nbsp;<br>print(&quot;app booted&quot;)</pre>
+<pre>$ python3.12 -c &quot;import app.main&quot;<br>app booted<br>&nbsp;<br>$ python3.12 -c &#x27;from app import routes; routes.upload_photo(b&quot;x&quot;)&#x27;<br>Traceback (most recent call last):<br>&nbsp;&nbsp;File &quot;&lt;string&gt;&quot;, line 1, in &lt;module&gt;<br>&nbsp;&nbsp;File &quot;/path/to/app/routes.py&quot;, line 6, in upload_photo<br>&nbsp;&nbsp;&nbsp;&nbsp;import aiofiles  # runs only when this line is reached<br>&nbsp;&nbsp;&nbsp;&nbsp;^^^^^^^^^^^^^^^<br>ModuleNotFoundError: No module named &#x27;aiofiles&#x27;</pre>
 <p>The app boots. The call fails. The only difference is whether anyone called the function, and neither a health check nor a test that skips the route ever does.</p>
 <p>People put imports inside functions for good reasons: to break an import cycle, to keep an optional package optional, or to keep startup fast. Each one moves the check from boot time to the first call.</p>
 <p>Busted</p>
@@ -108,8 +88,7 @@ ModuleNotFoundError: No module named &#x27;aiofiles&#x27;</pre>
 <p>The container runs with <code>readOnlyRootFilesystem: true</code>, a sensible Kubernetes hardening setting, and nothing was mounted at <code>/media</code>. The handler first creates its folder under <code>/media</code> with <code>os.makedirs</code>, and that call failed before any write. That lived in the deployment, where no unit test goes.</p>
 <p>The same afternoon I found a third. On success the handler returned a <code>photo_url</code> under <code>/media</code>, and nothing served <code>/media</code>: a request for a file under it on production came back 404. Mounting a volume alone would have left every stored photo unreachable.</p>
 <p>The quick fix would have been to save photos under <code>/static</code>, which anyone can fetch without a login. But these photos can show personal data, and an unguessable URL is not access control. So the photos got their own volume, outside <code>/static</code>, and an authenticated route to read them back.</p>
-<pre>before:  ModuleNotFoundError: No module named &#x27;aiofiles&#x27;
-after:   OSError: [Errno 30] Read-only file system: &#x27;/media/photos&#x27;</pre>
+<pre>before:  ModuleNotFoundError: No module named &#x27;aiofiles&#x27;<br>after:   OSError: [Errno 30] Read-only file system: &#x27;/media/photos&#x27;</pre>
 <p>Then, in October, came a load test on a stack running the production image. The storage half finally worked: the photo was stored and came back byte for byte. The upload still answered 500.</p>
 <p>The 500 came after the work was done. The route built its response with a Pydantic model’s <code>model_validate</code>, and the model read a relationship (SQLAlchemy’s link from a row to rows in another table) that wasn’t loaded after the commit, when the route saved the row. Reading it then needs a hidden query, a lazy load, and async SQLAlchemy can’t run one from a plain attribute read. So it raised <code>MissingGreenlet</code>, pydantic reported that as a <code>ValidationError</code> on the field, and the client got a 500 for a request that had worked.</p>
 <p>A 500 after the commit is worse than one before it: the data is saved, the client is told it failed, and a client that retries does the work twice. A mocked database never commits, so it can’t show you this.</p>
@@ -153,74 +132,13 @@ after:   OSError: [Errno 30] Read-only file system: &#x27;/media/photos&#x27;</p
 <p><strong>Confirmed:</strong> A plain write needs no extra package, and a test that parses every file finds the imports hiding inside functions. Here they are to copy.</p>
 <h3>1. Drop the dependency you don’t need</h3>
 <p>I dropped the <code>aiofiles</code> import rather than installing the package. The upload is already fully in memory, because the upload helper buffers it to enforce a size cap, so an async file library has nothing left to stream. A plain write on a worker thread keeps the event loop free and imports nothing new.</p>
-<pre># Before: inside the handler
-import aiofiles
-
-async with aiofiles.open(file_path, &quot;wb&quot;) as out_file:
-    await out_file.write(upload.data)
-
-# After: the same write, off the event loop
-import asyncio
-
-def _write_photo() -&gt; None:
-    with open(file_path, &quot;wb&quot;) as out_file:
-        out_file.write(upload.data)
-
-await asyncio.to_thread(_write_photo)</pre>
+<pre># Before: inside the handler<br>import aiofiles<br>&nbsp;<br>async with aiofiles.open(file_path, &quot;wb&quot;) as out_file:<br>&nbsp;&nbsp;&nbsp;&nbsp;await out_file.write(upload.data)<br>&nbsp;<br># After: the same write, off the event loop<br>import asyncio<br>&nbsp;<br>def _write_photo() -&gt; None:<br>&nbsp;&nbsp;&nbsp;&nbsp;with open(file_path, &quot;wb&quot;) as out_file:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;out_file.write(upload.data)<br>&nbsp;<br>await asyncio.to_thread(_write_photo)</pre>
 <h3>2. Walk every import, function bodies included</h3>
 <p>This is a trimmed version of the import walker I added that night. <code>ast</code> parses each file without running it, and <code>ast.walk</code> visits every node at any depth, so it finds the imports inside functions too. It skips the standard library (<code>sys.stdlib_module_names</code>, Python 3.10 and later) and your own package, then tries to import each name. Save it as <code>tests/test_imports_installed.py</code> and set the three constants. <code>OPTIONAL</code> is my addition for this page, for imports you make optional on purpose; the test I added has no skip list.</p>
-<pre>import ast
-import importlib
-import sys
-from pathlib import Path
-
-APP_ROOT = Path(__file__).resolve().parents[1] / &quot;app&quot;
-OWN_PACKAGE = &quot;app&quot;
-# Imports you wrap in try/except ImportError on purpose.
-OPTIONAL = set()
-
-
-def third_party_imports():
-    stdlib = set(sys.stdlib_module_names)
-    found = {}
-    for path in APP_ROOT.rglob(&quot;*.py&quot;):
-        tree = ast.parse(path.read_text(encoding=&quot;utf-8&quot;))
-        # ast.walk visits every node, so it also finds
-        # the imports inside function bodies.
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Import):
-                names = [a.name.split(&quot;.&quot;)[0] for a in node.names]
-            elif (isinstance(node, ast.ImportFrom)
-                  and node.level == 0 and node.module):
-                names = [node.module.split(&quot;.&quot;)[0]]
-            else:
-                continue
-            for name in names:
-                if name in stdlib or name == OWN_PACKAGE:
-                    continue
-                rel = str(path.relative_to(APP_ROOT.parent))
-                found.setdefault(name, set()).add(rel)
-    return found
-
-
-def test_every_third_party_import_is_installed():
-    imports = third_party_imports()
-    # An empty scan must not pass by accident.
-    assert imports, &quot;found no third-party imports&quot;
-    missing = []
-    for name, files in sorted(imports.items()):
-        if name in OPTIONAL:
-            continue
-        try:
-            importlib.import_module(name)
-        except ImportError:
-            where = &quot;, &quot;.join(sorted(files))
-            missing.append(f&quot;{name} (imported by {where})&quot;)
-    assert not missing, &quot;not installed:\n  &quot; + &quot;\n  &quot;.join(missing)</pre>
+<pre>import ast<br>import importlib<br>import sys<br>from pathlib import Path<br>&nbsp;<br>APP_ROOT = Path(__file__).resolve().parents[1] / &quot;app&quot;<br>OWN_PACKAGE = &quot;app&quot;<br># Imports you wrap in try/except ImportError on purpose.<br>OPTIONAL = set()<br>&nbsp;<br>&nbsp;<br>def third_party_imports():<br>&nbsp;&nbsp;&nbsp;&nbsp;stdlib = set(sys.stdlib_module_names)<br>&nbsp;&nbsp;&nbsp;&nbsp;found = {}<br>&nbsp;&nbsp;&nbsp;&nbsp;for path in APP_ROOT.rglob(&quot;*.py&quot;):<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;tree = ast.parse(path.read_text(encoding=&quot;utf-8&quot;))<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;# ast.walk visits every node, so it also finds<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;# the imports inside function bodies.<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;for node in ast.walk(tree):<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if isinstance(node, ast.Import):<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;names = [a.name.split(&quot;.&quot;)[0] for a in node.names]<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;elif (isinstance(node, ast.ImportFrom)<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;and node.level == 0 and node.module):<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;names = [node.module.split(&quot;.&quot;)[0]]<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;else:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;for name in names:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if name in stdlib or name == OWN_PACKAGE:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;rel = str(path.relative_to(APP_ROOT.parent))<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;found.setdefault(name, set()).add(rel)<br>&nbsp;&nbsp;&nbsp;&nbsp;return found<br>&nbsp;<br>&nbsp;<br>def test_every_third_party_import_is_installed():<br>&nbsp;&nbsp;&nbsp;&nbsp;imports = third_party_imports()<br>&nbsp;&nbsp;&nbsp;&nbsp;# An empty scan must not pass by accident.<br>&nbsp;&nbsp;&nbsp;&nbsp;assert imports, &quot;found no third-party imports&quot;<br>&nbsp;&nbsp;&nbsp;&nbsp;missing = []<br>&nbsp;&nbsp;&nbsp;&nbsp;for name, files in sorted(imports.items()):<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if name in OPTIONAL:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;continue<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;try:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;importlib.import_module(name)<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;except ImportError:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;where = &quot;, &quot;.join(sorted(files))<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;missing.append(f&quot;{name} (imported by {where})&quot;)<br>&nbsp;&nbsp;&nbsp;&nbsp;assert not missing, &quot;not installed:\n  &quot; + &quot;\n  &quot;.join(missing)</pre>
 <h3>3. Watch it fail before you trust it</h3>
 <p>A test that has never failed proves nothing. In my app it failed on the real bug and named the file, then passed on the fix. On the toy app from the experiment, it fails like this:</p>
-<pre>E       AssertionError: not installed:
-E           aiofiles (imported by app/routes.py)</pre>
+<pre>E       AssertionError: not installed:<br>E           aiofiles (imported by app/routes.py)</pre>
 <p><strong>Project root:</strong> Run the walker</p>
 <pre>pytest tests/test_imports_installed.py -q</pre>
 <h3>4. Check the image you ship</h3>
@@ -250,8 +168,7 @@ E           aiofiles (imported by app/routes.py)</pre>
 <p>Uninstall a package your app imports and watch the test fail, naming the file, before you trust it. Put names you wrap in <code>try</code> / <code>except ImportError</code> on purpose in <code>OPTIONAL</code>.</p>
 <h3>5. Check both directions</h3>
 <p>Imports with no package break at run time; packages with no import ship for nothing. deptry reports both (<code>DEP001</code>, <code>DEP002</code>).</p>
-<pre>pip install deptry
-deptry .</pre>
+<pre>pip install deptry<br>deptry .</pre>
 <h3>6. Can the app write where it writes?</h3>
 <p>With a read-only root filesystem, only mounted volumes are writable. It prints exit code 0 if the app can write there, 1 if it can’t.</p>
 <pre>kubectl exec deploy/&lt;app&gt; -- test -w /media; echo $?</pre>

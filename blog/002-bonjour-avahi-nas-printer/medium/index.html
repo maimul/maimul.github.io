@@ -119,38 +119,23 @@
 <p><em><strong>Two honest servers, one name, records that didn’t match.</strong> While they fought, neither kept <code>nas.local</code>, which is why it stopped resolving from my Mac.</em></p>
 <h2>One owner per name</h2>
 <p>The fix was a rule both servers could live with. My NAS’s Avahi owns the NAS name and its addresses. The container’s Avahi stops publishing a name or addresses at all and only announces the printer. Its SRV record still points at <code>nas.local</code>, which the NAS answers for. One setting does it: <code>publish-addresses=no</code> in the container’s <code>/etc/avahi/avahi-daemon.conf</code>. The other two lines in my block are already Avahi’s defaults: <code>publish-hinfo</code> (a record naming the machine’s CPU and operating system) and <code>publish-workstation</code> (a <code>_workstation</code> service) are off unless you turn them on.</p>
-<pre>[publish]
-publish-addresses=no
-publish-hinfo=no
-publish-workstation=no</pre>
+<pre>[publish]<br>publish-addresses=no<br>publish-hinfo=no<br>publish-workstation=no</pre>
 <p>Use it only on a host whose own Avahi already publishes its name, as DSM does. On a host with no Avahi of its own, leave <code>publish-addresses</code> on: the printer’s SRV record names the host, and nothing else would publish its address.</p>
 <figure><img src="https://maimul.github.io/blog/002-bonjour-avahi-nas-printer/medium/fig-4.png" alt="Before: both Avahi servers publish address records for nas.local that don&#x27;t match, and conflict. After: DSM publishes the address records; the container publishes only PTR, SRV and TXT, and its SRV points at DSM&#x27;s name."></figure>
 <p><em><strong>The difference is one setting.</strong> The container’s address records, its A and reverse lookup records, disappear. The SRV record still points at <code>nas</code>, but now only DSM answers for that name.</em></p>
 <h3>The whole fix, step by step</h3>
 <h3>1. Pin the image and add the driver</h3>
 <p>Build the AirPrint container from 1.2.0 with Epson’s ESC/P-R driver and the setting above. <a href="https://maimul.github.io/blog/001-airprint-for-any-printer/">No. 001</a> has the whole Dockerfile and compose file.</p>
-<pre>FROM chuckcharlie/cups-avahi-airprint:1.2.0
-RUN apk add --no-cache epson-inkjet-printer-escpr
-RUN sed -i -E \
-      &quot;s/^#?publish-addresses=.*/publish-addresses=no/&quot; \
-      /etc/avahi/avahi-daemon.conf</pre>
+<pre>FROM chuckcharlie/cups-avahi-airprint:1.2.0<br>RUN apk add --no-cache epson-inkjet-printer-escpr<br>RUN sed -i -E \<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&quot;s/^#?publish-addresses=.*/publish-addresses=no/&quot; \<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;/etc/avahi/avahi-daemon.conf</pre>
 <h3>2. Point the queue at the printer’s fixed address</h3>
 <p>Reserve the printer’s address in your router first. Then send the queue to its raw port, with the ESC/P-R driver, retrying on errors. <code>airprint</code> is the container’s name in No. 001.</p>
-<pre>sudo docker exec airprint lpadmin -p EPSON_L3250 -E \
-  -v socket://10.0.0.7:9100 \
-  -m lsb/usr/epson-inkjet-printer-escpr/Epson-L3250_Series-epson-escpr-en.ppd \
-  -o printer-error-policy=retry-job</pre>
+<pre>sudo docker exec airprint lpadmin -p EPSON_L3250 -E \<br>&nbsp;&nbsp;-v socket://10.0.0.7:9100 \<br>&nbsp;&nbsp;-m lsb/usr/epson-inkjet-printer-escpr/Epson-L3250_Series-epson-escpr-en.ppd \<br>&nbsp;&nbsp;-o printer-error-policy=retry-job</pre>
 <h3>3. Let the NAS take its name back</h3>
 <p>Restart the NAS’s own Avahi once, over SSH, so it drops the number.</p>
 <pre>sudo systemctl restart avahi</pre>
 <h3>4. Check it worked</h3>
 <p>On the NAS, Avahi should be running under the plain name. On a Mac, that name should resolve to the NAS. Then print a page from your phone.</p>
-<pre># on the NAS
-ps -eo args | grep &quot;[a]vahi-daemon:&quot;
-# expect: avahi-daemon: running [nas.local]
-
-# on a Mac (Ctrl-C to stop)
-dns-sd -G v4 nas.local</pre>
+<pre># on the NAS<br>ps -eo args | grep &quot;[a]vahi-daemon:&quot;<br># expect: avahi-daemon: running [nas.local]<br>&nbsp;<br># on a Mac (Ctrl-C to stop)<br>dns-sd -G v4 nas.local</pre>
 <h2>From Share → Print to paper</h2>
 <p>Bonjour only gets the iPhone to the NAS. After that, printing is ordinary networking. Two of my other fixes sit on this route: the NAS sends Epson’s native ESC/P-R format to the printer’s raw port, and it no longer uses the backend that kept crashing.</p>
 <figure><img src="https://maimul.github.io/blog/002-bonjour-avahi-nas-printer/medium/fig-5.png" alt="Print path: iPhone finds the NAS by Bonjour, sends the job over IPP to CUPS on port 631, CUPS renders with the Epson ESC/P-R driver and sends raw data to the Epson on port 9100. The crashing IPP backend is no longer used."></figure>
@@ -162,20 +147,12 @@ dns-sd -G v4 nas.local</pre>
 <h2>A printer that shows up but won’t print: check these in order</h2>
 <h3>1. Is the queue paused?</h3>
 <p>On the print server, a queue marked <em>disabled</em> has given up. Turn it back on, and set it to retry so one failure can’t stop it for months. If CUPS runs in a container, run these through <code>docker exec &lt;container&gt;</code>.</p>
-<pre>lpstat -p
-cupsenable &lt;queue&gt;
-lpadmin -p &lt;queue&gt; -o printer-error-policy=retry-job</pre>
+<pre>lpstat -p<br>cupsenable &lt;queue&gt;<br>lpadmin -p &lt;queue&gt; -o printer-error-policy=retry-job</pre>
 <h3>2. Did the printer’s address change?</h3>
 <p>Give the printer a DHCP reservation in your router, and point the queue at that address.</p>
 <h3>3. Does the host in the advert resolve?</h3>
 <p>The first command shows which host and port the printer’s advert names; the second must return an address for that host. If it doesn’t, your phone can list the printer but never reach it.</p>
-<pre># on a Mac (Ctrl-C to stop)
-dns-sd -L &quot;&lt;printer name&gt;&quot; _ipp._tcp
-dns-sd -G v4 &lt;host&gt;.local
-
-# on Linux
-avahi-browse -rt _ipp._tcp
-avahi-resolve -n &lt;host&gt;.local</pre>
+<pre># on a Mac (Ctrl-C to stop)<br>dns-sd -L &quot;&lt;printer name&gt;&quot; _ipp._tcp<br>dns-sd -G v4 &lt;host&gt;.local<br>&nbsp;<br># on Linux<br>avahi-browse -rt _ipp._tcp<br>avahi-resolve -n &lt;host&gt;.local</pre>
 <h3>4. Is something renaming itself?</h3>
 <p>A name with a number suffix, such as <code>-2</code> or <code>-3</code>, means a conflict. On a Linux box or NAS, check what Avahi is calling itself:</p>
 <pre>ps -eo args | grep &quot;[a]vahi-daemon:&quot;</pre>

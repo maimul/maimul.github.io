@@ -116,15 +116,7 @@
 <p><em>The claim, from PR #606</em></p>
 <p><code>typing.cast(typ, val)</code> is a note to the type checker: treat this value as this type. At run time it checks nothing and returns its second argument, the value. <code>AtomicOdxType</code> is odxtools’ name for the types a single ODX value can have, <code>str | int | float | BytesTypes</code>. So <code>cast(None, AtomicOdxType)</code> returns that alias, an object describing types, where the caller expects <code>None</code>.</p>
 <p>Each fallback runs after <code>odxraise()</code>. In strict mode, the default, <code>odxraise()</code> raises. In non-strict mode, which tolerates files that break the standard, it logs a warning and carries on to the next line: the <code>return</code>.</p>
-<pre># one of the three older fallbacks in texttablecompumethod.py
-odxraise(f&quot;Texttable could not encode {physical_value!r}.&quot;,
-         EncodeError)
-return cast(None, AtomicOdxType)
-
-# my new fallback, copied from them
-odxraise(f&quot;Texttable compu method could not encode ...&quot;,
-         EncodeError)
-return candidates[0] if candidates else cast(None, AtomicOdxType)</pre>
+<pre># one of the three older fallbacks in texttablecompumethod.py<br>odxraise(f&quot;Texttable could not encode {physical_value!r}.&quot;,<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;EncodeError)<br>return cast(None, AtomicOdxType)<br>&nbsp;<br># my new fallback, copied from them<br>odxraise(f&quot;Texttable compu method could not encode ...&quot;,<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;EncodeError)<br>return candidates[0] if candidates else cast(None, AtomicOdxType)</pre>
 <h3>Cross-examining the code</h3>
 <p><strong>Q.</strong><br>Was the accused line mine?</p>
 <p><strong>A.</strong><br>Yes. It copied the three other fallbacks in the file, as the review said. Three identical lines had looked like proof that the pattern was right. I had copied a bug along with it.</p>
@@ -142,57 +134,21 @@ return candidates[0] if candidates else cast(None, AtomicOdxType)</pre>
 <h2>Two small changes, and the checks I ran on every pull request</h2>
 <h3>1. Put the type first</h3>
 <p>Swap the arguments in every fallback that has them backwards.</p>
-<pre># wrong: returns the type alias itself
-return cast(None, AtomicOdxType)
-
-# right: the type first, the value second
-return cast(AtomicOdxType, None)</pre>
+<pre># wrong: returns the type alias itself<br>return cast(None, AtomicOdxType)<br>&nbsp;<br># right: the type first, the value second<br>return cast(AtomicOdxType, None)</pre>
 <h3>2. Ask the scale, don’t trust the limit</h3>
 <p>The code from the pull request, shortened: no type hints, no docstring, shorter names.</p>
-<pre>def get_interval_candidates(lower_limit, upper_limit):
-    candidates = []
-    lower = None if lower_limit is None else lower_limit.value
-    upper = None if upper_limit is None else upper_limit.value
-    if lower is not None:
-        candidates.append(lower)
-        if isinstance(lower, int):
-            candidates.append(lower + 1)
-    if upper is not None:
-        candidates.append(upper)
-        if isinstance(upper, int):
-            candidates.append(upper - 1)
-    return candidates
-
-# in the TEXTTABLE encoder
-candidates = get_interval_candidates(scale.lower_limit,
-                                     scale.upper_limit)
-for candidate in candidates:
-    if scale.applies(candidate):
-        return candidate
-odxraise(&quot;... could not encode ...&quot;, EncodeError)</pre>
+<pre>def get_interval_candidates(lower_limit, upper_limit):<br>&nbsp;&nbsp;&nbsp;&nbsp;candidates = []<br>&nbsp;&nbsp;&nbsp;&nbsp;lower = None if lower_limit is None else lower_limit.value<br>&nbsp;&nbsp;&nbsp;&nbsp;upper = None if upper_limit is None else upper_limit.value<br>&nbsp;&nbsp;&nbsp;&nbsp;if lower is not None:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;candidates.append(lower)<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if isinstance(lower, int):<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;candidates.append(lower + 1)<br>&nbsp;&nbsp;&nbsp;&nbsp;if upper is not None:<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;candidates.append(upper)<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;if isinstance(upper, int):<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;candidates.append(upper - 1)<br>&nbsp;&nbsp;&nbsp;&nbsp;return candidates<br>&nbsp;<br># in the TEXTTABLE encoder<br>candidates = get_interval_candidates(scale.lower_limit,<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;scale.upper_limit)<br>for candidate in candidates:<br>&nbsp;&nbsp;&nbsp;&nbsp;if scale.applies(candidate):<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;return candidate<br>odxraise(&quot;... could not encode ...&quot;, EncodeError)</pre>
 <h3>3. Watch the new test fail first</h3>
 <p>Before you commit, stash only the fix, keep the test and run it both ways. Swap in your own source folder and test file.</p>
 <p><strong>Repo root:</strong> The test without the fix, then with it</p>
-<pre>git stash push -- odxtools/
-python -m pytest -q tests/test_compu_methods.py
-git stash pop
-python -m pytest -q tests/test_compu_methods.py</pre>
+<pre>git stash push -- odxtools/<br>python -m pytest -q tests/test_compu_methods.py<br>git stash pop<br>python -m pytest -q tests/test_compu_methods.py</pre>
 <h3>4. Run what CI runs</h3>
 <p>odxtools’ CI builds the somersault PDX before it runs pytest, so do the same. Run the suite on the oldest Python that CI runs, too.</p>
 <p><strong>Repo root:</strong> Build the example, then the tests and the project’s own checks</p>
-<pre>python -m examples.mksomersaultpdx examples/somersault.pdx
-python -m pytest -q
-python -m mypy .
-ruff check .
-yapf -r --diff examples/ odxtools/ tests/</pre>
+<pre>python -m examples.mksomersaultpdx examples/somersault.pdx<br>python -m pytest -q<br>python -m mypy .<br>ruff check .<br>yapf -r --diff examples/ odxtools/ tests/</pre>
 <h3>5. Round-trip the example</h3>
 <p>Compare the two databases by their <code>repr()</code>, as odxtools’ own pickle test does. Run it from the repo root after the previous step.</p>
-<pre>import odxtools
-
-db = odxtools.load_pdx_file(&quot;examples/somersault.pdx&quot;)
-odxtools.write_pdx_file(&quot;written.pdx&quot;, db)
-db2 = odxtools.load_pdx_file(&quot;written.pdx&quot;)
-print(&quot;same&quot; if repr(db) == repr(db2) else &quot;DIFFERS&quot;)</pre>
+<pre>import odxtools<br>&nbsp;<br>db = odxtools.load_pdx_file(&quot;examples/somersault.pdx&quot;)<br>odxtools.write_pdx_file(&quot;written.pdx&quot;, db)<br>db2 = odxtools.load_pdx_file(&quot;written.pdx&quot;)<br>print(&quot;same&quot; if repr(db) == repr(db2) else &quot;DIFFERS&quot;)</pre>
 <p>Against odxtools at the end of December it printed <code>same</code>. A writer bug that drops data prints <code>DIFFERS</code>; one that writes a broken file fails at the second load.</p>
 <h3>6. Search before you open</h3>
 <p>Use the words of your bug.</p>
@@ -215,9 +171,7 @@ print(&quot;same&quot; if repr(db) == repr(db2) else &quot;DIFFERS&quot;)</pre>
 <p>If you can’t, ask what the reviewer means before you change anything. “The same pattern is repeated for tx and rx” is a claim you can check; “this feels off” isn’t yet.</p>
 <h3>2. Find the lines, and which are yours</h3>
 <p>Read the code on main and see who last touched it, then list only what your branch changed (the three-dot diff).</p>
-<pre>git show origin/main:path/to/file.py
-git blame -L 70,80 origin/main -- path/to/file.py
-git diff origin/main...HEAD -- path/to/file.py</pre>
+<pre>git show origin/main:path/to/file.py<br>git blame -L 70,80 origin/main -- path/to/file.py<br>git diff origin/main...HEAD -- path/to/file.py</pre>
 <h3>3. Make the claim testable</h3>
 <p>Write the test that would fail if the reviewer is right, and run it. For Claim 4 that was my non-strict check.</p>
 <h3>4. Bug or style point?</h3>
@@ -244,20 +198,7 @@ git diff origin/main...HEAD -- path/to/file.py</pre>
 <p><strong>Terminal:</strong> What cast returns, both ways round. Expect None, then &lt;class &#x27;int&#x27;&gt;</p>
 <pre>python3 -c &#x27;from typing import cast; print(cast(int, None)); print(cast(None, int))&#x27;</pre>
 <p><strong>Terminal, in an empty folder:</strong> mypy flags the cast in plain(), but not the one after a NoReturn call</p>
-<pre>cat &gt; castcheck.py &lt;&lt;&#x27;EOF&#x27;
-from typing import NoReturn, cast
-
-def fail(msg: str) -&gt; NoReturn:
-    raise ValueError(msg)
-
-def after_fail() -&gt; int:
-    fail(&quot;could not encode&quot;)
-    return cast(None, int)
-
-def plain() -&gt; int:
-    return cast(None, int)
-EOF
-mypy castcheck.py</pre>
+<pre>cat &gt; castcheck.py &lt;&lt;&#x27;EOF&#x27;<br>from typing import NoReturn, cast<br>&nbsp;<br>def fail(msg: str) -&gt; NoReturn:<br>&nbsp;&nbsp;&nbsp;&nbsp;raise ValueError(msg)<br>&nbsp;<br>def after_fail() -&gt; int:<br>&nbsp;&nbsp;&nbsp;&nbsp;fail(&quot;could not encode&quot;)<br>&nbsp;&nbsp;&nbsp;&nbsp;return cast(None, int)<br>&nbsp;<br>def plain() -&gt; int:<br>&nbsp;&nbsp;&nbsp;&nbsp;return cast(None, int)<br>EOF<br>mypy castcheck.py</pre>
 <p>mypy reports one error, <code>castcheck.py:11: error: Incompatible return value type (got &quot;None&quot;, expected &quot;int&quot;) [return-value]</code>, then <code>Found 1 error in 1 file (checked 1 source file)</code>. It is for <code>plain()</code> only: the identical line in <code>after_fail()</code> is never checked. Add <code>--warn-unreachable</code> and it also reports <code>castcheck.py:8: error: Statement is unreachable [unreachable]</code>.</p>
 <h2>Approach the bench</h2>
 <p><strong>Q1 What does cast(None, int) return at run time?</strong></p>

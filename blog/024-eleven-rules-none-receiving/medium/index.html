@@ -115,17 +115,11 @@
 <p>Copy the names out of the old service, including any that run a program or go to a shared mailbox. On Cloudflare they’re under Email Routing, in the routing rules, or you can ask the API. Cloudflare calls a domain a zone. Before you run it, set two shell variables: <code>ZONE_ID</code>, the ID on the zone’s overview page, and <code>CF_API_TOKEN</code>, an API token allowed to read Email Routing rules. <code>jq</code> is a separate tool that reads JSON.</p>
 <p>In the output, <code>catch-all</code> is the rule for every name you didn’t list. The API returns at most 50 rules a page; add <code>&amp;page=2</code> if you have more.</p>
 <p><strong>your machine, with jq:</strong> Every Cloudflare rule and its state</p>
-<pre>API=https://api.cloudflare.com/client/v4
-curl -s -H &quot;Authorization: Bearer $CF_API_TOKEN&quot; \
-  &quot;$API/zones/$ZONE_ID/email/routing/rules?per_page=50&quot; |
-  jq -r &#x27;.result[] |
-    [.enabled, .matchers[0].value // &quot;catch-all&quot;]
-    | @tsv&#x27;</pre>
+<pre>API=https://api.cloudflare.com/client/v4<br>curl -s -H &quot;Authorization: Bearer $CF_API_TOKEN&quot; \<br>&nbsp;&nbsp;&quot;$API/zones/$ZONE_ID/email/routing/rules?per_page=50&quot; |<br>&nbsp;&nbsp;jq -r &#x27;.result[] |<br>&nbsp;&nbsp;&nbsp;&nbsp;[.enabled, .matchers[0].value // &quot;catch-all&quot;]<br>&nbsp;&nbsp;&nbsp;&nbsp;| @tsv&#x27;</pre>
 <h3>2. Add the addresses people use but nobody wrote down</h3>
 <p>Search your website, privacy notice, app settings and monitoring for <code>@shop.example</code>. Those are the ones that hurt when they stop.</p>
 <p><strong>in a git repository:</strong> Addresses mentioned in a project</p>
-<pre>git grep -hoiE &#x27;[a-z0-9._+-]+@shop\.example&#x27; |
-  sort | uniq -c | sort -rn</pre>
+<pre>git grep -hoiE &#x27;[a-z0-9._+-]+@shop\.example&#x27; |<br>&nbsp;&nbsp;sort | uniq -c | sort -rn</pre>
 <h3>3. Choose the kind of second domain, then add it</h3>
 <p>Same people answering both domains, and you don’t mind each name existing twice: alias domain. Separate names or separate people: secondary domain. Changing your mind later means removing the domain and adding it again, and Google says you may have to wait up to 24 hours in between.</p>
 <p>To add it, go to Account, Domains, Manage domains in the Admin console, click Add a domain, pick the type, and follow Google’s steps to prove you own it, usually a TXT record in your DNS. Once it’s verified, go back to Manage domains and click Activate Gmail for it. With an alias domain, Google creates the copied names for you.</p>
@@ -138,8 +132,7 @@ curl -s -H &quot;Authorization: Bearer $CF_API_TOKEN&quot; \
 <p>That’s the order in Cloudflare’s domain guide for Email Routing. Its Google Workspace guide disagrees: it says to disable Email Routing before you add Google’s MX records.</p>
 <p>To check, ask a public resolver: 1.1.1.1 is Cloudflare’s and 8.8.8.8 is Google’s. When you’re done, a new Google setup answers <code>1 smtp.google.com.</code> and nothing else.</p>
 <p><strong>your machine:</strong> Who receives this domain’s mail?</p>
-<pre>dig +short MX shop.example @1.1.1.1
-dig +short MX shop.example @8.8.8.8</pre>
+<pre>dig +short MX shop.example @1.1.1.1<br>dig +short MX shop.example @8.8.8.8</pre>
 <h3>6. Fix the records for sending</h3>
 <p><strong>SPF:</strong> keep one record. Each <code>include:</code> adds a service’s servers, and <code>~all</code> marks everyone else as suspicious. Leave out any service that doesn’t send for you.</p>
 <p><strong>DKIM:</strong> turn it on at each service. At Google it’s in the Admin console under Apps, Google Workspace, Gmail, Authenticate email. <code>google</code> is the selector Google suggests, so its key sits at <code>google._domainkey</code> under your domain; other services use their own selectors.</p>
@@ -149,9 +142,7 @@ dig +short MX shop.example @8.8.8.8</pre>
 <p><strong>a DNS TXT record at _dmarc:</strong> A first DMARC record</p>
 <pre>v=DMARC1; p=none; rua=mailto:dmarc@shop.example</pre>
 <p><strong>your machine:</strong> Read SPF, DKIM and DMARC back</p>
-<pre>dig +short TXT shop.example | grep spf1
-dig +short TXT google._domainkey.shop.example
-dig +short TXT _dmarc.shop.example</pre>
+<pre>dig +short TXT shop.example | grep spf1<br>dig +short TXT google._domainkey.shop.example<br>dig +short TXT _dmarc.shop.example</pre>
 <h3>7. Send one letter to every address</h3>
 <p>Use an account outside your organisation, because that’s the road strangers take. Send one email per address with the address in the subject. Then look in the inbox, in Spam, and in the sending account for bounces. Tick a name off only when you’ve seen its message.</p>
 <h3>8. Take down the old instructions</h3>
