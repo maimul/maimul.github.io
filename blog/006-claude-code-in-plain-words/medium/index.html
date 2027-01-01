@@ -77,13 +77,27 @@
 <h3>Tool call · Claude Code</h3>
 <p>One use of a tool: its name plus its input, such as Edit with a file path, the text to find and the text to put in its place. Claude asks for it; Claude Code checks permission and runs it.</p>
 <p>The tools you’ll meet most, and whether each one asks you first in <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#manual-mode">Manual mode</a>, for files inside your project. Manual mode asks before most actions other than reading; a new terminal session starts in <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#auto-mode">auto mode</a> instead, which asks less (see the permission modes below).</p>
-<p><strong><code>Bash</code></strong><br>What it does: Runs a shell command, such as <code>git commit</code> or <code>npm test</code>. A shell is the program behind your terminal that runs typed commands; bash and zsh are two common ones. The Bash tool is Claude Code’s, named after bash, and it loads your own shell’s settings.<br>Asks you in Manual mode? yes, except read-only commands such as <code>ls</code>, <code>grep</code> or <code>git status</code>, which usually run without asking</p>
-<p><strong><code>Read</code></strong><br>What it does: Reads a file.<br>Asks you in Manual mode? no, except for files outside your project</p>
-<p><strong><code>Edit</code></strong><br>What it does: Changes part of an existing file: finds some text and replaces it.<br>Asks you in Manual mode? yes</p>
-<p><strong><code>Write</code></strong><br>What it does: Creates a file, or replaces all of its contents.<br>Asks you in Manual mode? yes</p>
-<p><strong><code>WebFetch</code>, <code>WebSearch</code></strong><br>What it does: Fetches a web page; searches the web.<br>Asks you in Manual mode? yes, except fetches from some documentation sites</p>
-<p><strong><code>Agent</code></strong><br>What it does: Starts a <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#subagent">subagent</a> for a side task.<br>Asks you in Manual mode? no</p>
-<p><strong><code>PowerShell</code></strong><br>What it does: Runs a command in PowerShell, Windows’ shell. On by default on most Windows setups; you switch it on elsewhere.<br>Asks you in Manual mode? yes</p>
+<h3>Bash</h3>
+<p>What it does: Runs a shell command, such as <code>git commit</code> or <code>npm test</code>. A shell is the program behind your terminal that runs typed commands; bash and zsh are two common ones. The Bash tool is Claude Code’s, named after bash, and it loads your own shell’s settings.</p>
+<p>Asks you in Manual mode? yes, except read-only commands such as <code>ls</code>, <code>grep</code> or <code>git status</code>, which usually run without asking</p>
+<h3>Read</h3>
+<p>What it does: Reads a file.</p>
+<p>Asks you in Manual mode? no, except for files outside your project</p>
+<h3>Edit</h3>
+<p>What it does: Changes part of an existing file: finds some text and replaces it.</p>
+<p>Asks you in Manual mode? yes</p>
+<h3>Write</h3>
+<p>What it does: Creates a file, or replaces all of its contents.</p>
+<p>Asks you in Manual mode? yes</p>
+<h3>WebFetch, WebSearch</h3>
+<p>What it does: Fetches a web page; searches the web.</p>
+<p>Asks you in Manual mode? yes, except fetches from some documentation sites</p>
+<h3>Agent</h3>
+<p>What it does: Starts a <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#subagent">subagent</a> for a side task.</p>
+<p>Asks you in Manual mode? no</p>
+<h3>PowerShell</h3>
+<p>What it does: Runs a command in PowerShell, Windows’ shell. On by default on most Windows setups; you switch it on elsewhere.</p>
+<p>Asks you in Manual mode? yes</p>
 <p>On macOS, Linux and WSL (Linux inside Windows) there’s no separate search tool by default: Claude searches with <code>find</code> and <code>grep</code>, shell commands that search, through the Bash tool. Tools from <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#mcp">MCP servers</a> join the list with names like <code>mcp__github__search_repositories</code>.</p>
 <h2>Who says yes before a tool runs</h2>
 <h3>Permission check · my name for Claude Code’s permission system</h3>
@@ -95,12 +109,24 @@
 <h3>Project trust · Claude Code (the docs now say “workspace trust”)</h3>
 <p>The first time you open a folder, Claude Code asks whether you trust it, and holds back some of the folder’s own configuration, such as its hooks, allow rules and MCP servers, until you say yes. A <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#non-interactive"><code>claude -p</code></a> run (a one-shot run, explained below) doesn’t ask: it runs the folder’s hooks and MCP servers but still ignores its allow rules, so before you run it in a folder you didn’t write, read that folder’s <code>.claude/</code> and <code>.mcp.json</code>.</p>
 <p>A <strong>permission mode</strong> is the session’s baseline for what runs without asking. In the terminal, Shift+Tab switches between the common ones; dontAsk is set with <code>--permission-mode dontAsk</code> instead. Since Claude Code 2.1.283, a session you start in a terminal begins in auto mode, unless your settings choose another mode. If auto mode isn’t available to you (an organization can turn it off), the session begins in Manual instead. A <a href="https://maimul.github.io/blog/006-claude-code-in-plain-words/#non-interactive"><code>claude -p</code></a> run also begins in Manual.</p>
-<p><strong>Manual (written <code>default</code> in settings files, though terminal sessions start in auto)</strong><br>What runs without asking you: reads, most read-only commands and starting a subagent<br>Meant for: reviewing every action yourself</p>
-<p><strong><code>acceptEdits</code></strong><br>What runs without asking you: reads, file edits and common file commands such as <code>mkdir</code> (make a folder) and <code>mv</code> (move a file)<br>Meant for: code you’re reviewing as it changes</p>
-<p><strong><code>plan</code></strong><br>What runs without asking you: Claude proposes a plan before editing anything. Meanwhile reads run, plus commands the safety model approves when auto mode is available (otherwise only read-only commands)<br>Meant for: exploring before you change things</p>
-<p><strong><code>auto</code></strong><br>What runs without asking you: reads and edits in your project; everything else after the safety model reviews it, and ask rules still ask you<br>Meant for: long tasks, fewer prompts</p>
-<p><strong><code>dontAsk</code></strong><br>What runs without asking you: reads in your project folder, read-only commands and tools your rules pre-approve; anything that would ask is denied<br>Meant for: locked-down runs</p>
-<p><strong><code>bypassPermissions</code></strong><br>What runs without asking you: everything, except what deny rules or a blocking hook stop; ask rules and dangerous deletes still need your OK<br>Meant for: isolated containers and virtual machines only</p>
+<h3>Manual (written default in settings files, though terminal sessions start in auto)</h3>
+<p>What runs without asking you: reads, most read-only commands and starting a subagent</p>
+<p>Meant for: reviewing every action yourself</p>
+<h3>acceptEdits</h3>
+<p>What runs without asking you: reads, file edits and common file commands such as <code>mkdir</code> (make a folder) and <code>mv</code> (move a file)</p>
+<p>Meant for: code you’re reviewing as it changes</p>
+<h3>plan</h3>
+<p>What runs without asking you: Claude proposes a plan before editing anything. Meanwhile reads run, plus commands the safety model approves when auto mode is available (otherwise only read-only commands)</p>
+<p>Meant for: exploring before you change things</p>
+<h3>auto</h3>
+<p>What runs without asking you: reads and edits in your project; everything else after the safety model reviews it, and ask rules still ask you</p>
+<p>Meant for: long tasks, fewer prompts</p>
+<h3>dontAsk</h3>
+<p>What runs without asking you: reads in your project folder, read-only commands and tools your rules pre-approve; anything that would ask is denied</p>
+<p>Meant for: locked-down runs</p>
+<h3>bypassPermissions</h3>
+<p>What runs without asking you: everything, except what deny rules or a blocking hook stop; ask rules and dangerous deletes still need your OK</p>
+<p>Meant for: isolated containers and virtual machines only</p>
 <h2>What Claude knows, and for how long</h2>
 <h3>Context and context window · Claude Code</h3>
 <p>Context is everything Claude can see in this session: your messages, the files it has read, command output, CLAUDE.md, loaded skills and Claude Code’s own instructions. The context window is how much fits. If something about your project isn’t in the context, Claude doesn’t know it. <code>/context</code> shows what’s using the space.</p>
@@ -139,21 +165,21 @@
 <h3>Worktree · git, used by Claude Code</h3>
 <p>A second working folder for the same git repo, on its own branch (git’s name for a separate line of work). <code>claude -w</code> runs a session in one under <code>.claude/worktrees/</code>, and a subagent can get its own, so parallel work doesn’t edit the same files.</p>
 <h2>Check your version, then see each part live with slash commands</h2>
-<h3>1. <code>claude --version</code></h3>
+<h3>1. claude --version</h3>
 <p>Typed in your shell: which Claude Code you have. This page describes 2.1.308. If yours is newer and something here doesn’t match, the docs win.</p>
-<h3>2. <code>/context</code></h3>
+<h3>2. /context</h3>
 <p>What’s in Claude’s context right now, and how full it is.</p>
-<h3>3. <code>/permissions</code></h3>
+<h3>3. /permissions</h3>
 <p>Your permission rules, by settings file, to view, add or remove.</p>
-<h3>4. <code>/memory</code></h3>
+<h3>4. /memory</h3>
 <p>Your CLAUDE.md files and auto memory.</p>
-<h3>5. <code>/hooks</code></h3>
+<h3>5. /hooks</h3>
 <p>Every hook Claude Code has loaded.</p>
-<h3>6. <code>/mcp</code></h3>
+<h3>6. /mcp</h3>
 <p>Connected MCP servers.</p>
-<h3>7. <code>/config</code></h3>
+<h3>7. /config</h3>
 <p>The settings screen, including the model.</p>
-<h3>8. <code>/resume</code></h3>
+<h3>8. /resume</h3>
 <p>Earlier sessions, to pick one up again.</p>
 <h3>Key takeaways</h3>
 <ol><li><strong>Claude decides; Claude Code acts.</strong> Every action is a tool call that Claude Code checks and runs.</li><li><strong>Claude knows your project only through its context.</strong> CLAUDE.md, the files it read and text from hooks are how it learns.</li><li><strong>Hooks, rules, then the mode.</strong> That’s the order Claude Code checks them in before a tool runs, and any of them can say no.</li></ol>
