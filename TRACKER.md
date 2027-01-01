@@ -10,7 +10,7 @@ Upcoming posts are queued in the learnings journal, not here. This repo only rec
 None. Personal repo with no team board, so `/track-sync` does not apply.
 
 ## Now
-- T-009 Cross-post to Medium (Maimul, 1 Jan 2027). A test import of No. 006 kept the canonical link and the date (13 Nov 2026) but lost two thirds of the text and showed 13 copies of the cover. The journal's new `tools/make-medium.py` builds a plain Medium page per post (learnings T-073). 006's is pushed at `blog/006-claude-code-in-plain-words/medium/` as the importer test (a draft, not published on Medium). Next: import it, check it, fill the SEO settings; then No. 001 (Maimul wants a homelab post first). Nothing published on Medium.
+- T-009 Cross-post to Medium (Maimul, 1 Jan 2027). The plain import of No. 006 kept the canonical link and the date but lost two thirds of the text and showed 13 copies of the cover. The journal's `tools/make-medium.py` (learnings T-073) builds a plain page per post at `blog/<post>/medium/`. 006's first version came back from the importer as the same broken copy: Medium follows the page's canonical link or og:url, so the page now has neither and the canonical link is set by hand in Medium. Next: import, check, fill the SEO settings; then No. 001 (Maimul wants a homelab post first). Nothing published on Medium.
 
 ## Next
 - (none)
