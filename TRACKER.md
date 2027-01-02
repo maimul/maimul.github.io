@@ -13,7 +13,7 @@ None. Personal repo with no team board, so `/track-sync` does not apply.
 - (none)
 
 ## Next
-- T-010 Medium (2 Jan 2027). Maimul has published four posts on Medium and picks the rest from the drafts. The superseded test drafts are deleted, except one old copy of No. 001 that was published by mistake: its code blocks lost their line breaks, so it needs fixing or replacing with the checked draft.
+- T-010 Medium (2 Jan 2027). Nos. 001, 002, 025 and 028 are published on Medium, and Maimul picks the rest from the ten remaining drafts. No. 001 had gone live from an old test copy whose code blocks had lost their line breaks; the code was pasted back and the update published, and it now matches the post block for block. The test copies are deleted.
 
 ## Blocked
 - (none)
