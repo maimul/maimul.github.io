@@ -13,7 +13,7 @@ None. Personal repo with no team board, so `/track-sync` does not apply.
 - (none)
 
 ## Next
-- T-010 Maimul picks which Medium drafts to publish (Medium, Stories, Drafts). Nothing is published on Medium yet. The superseded test drafts wait for a yes before they are deleted.
+- T-010 Medium (2 Jan 2027). Maimul has published four posts on Medium and picks the rest from the drafts. The superseded test drafts are deleted, except one old copy of No. 001 that was published by mistake: its code blocks lost their line breaks, so it needs fixing or replacing with the checked draft.
 
 ## Blocked
 - (none)
